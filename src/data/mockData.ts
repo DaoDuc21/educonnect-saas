@@ -1,4 +1,4 @@
-import { ScheduleEvent, Student, Tutor, TuitionInvoice, AttendanceRecord, Course, HabitProgressItem, AdminAccount, RolePermission, Classroom } from '@/types';
+import type { ScheduleEvent, Student, Tutor, TuitionInvoice, AttendanceRecord, Course, HabitProgressItem, AdminAccount, RolePermission, Classroom } from '@/types';
 
 export const mockTutors: Tutor[] = [
   {

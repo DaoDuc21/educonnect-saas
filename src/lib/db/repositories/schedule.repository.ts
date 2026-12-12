@@ -1,6 +1,7 @@
 import { isDbReachable, query } from '../client';
 import { cache } from '../redis';
 import { getMemoryStore } from '../memoryStore';
+import { markMemoryStoreDirty } from '../persistence';
 import {
   Classroom,
   ScheduleConflictResult,
@@ -36,6 +37,7 @@ export class ScheduleRepository {
     const found = mem.classrooms.find((c) => c.id === id);
     if (!found) return null;
     found.status = status;
+    markMemoryStoreDirty('schedule.updateClassroomStatus');
     return { ...found };
   }
 
@@ -85,6 +87,7 @@ export class ScheduleRepository {
       endTime: s.endTime,
     }));
     mem.tutorAvailability.push(...created);
+    markMemoryStoreDirty('schedule.saveTutorAvailability');
     return created;
   }
 
@@ -215,6 +218,7 @@ export class ScheduleRepository {
       );
     } else {
       getMemoryStore().events.unshift(ev);
+      markMemoryStoreDirty('schedule.create');
     }
 
     await cache.invalidatePattern('schedule:*');
@@ -276,6 +280,7 @@ export class ScheduleRepository {
     } else {
       const mem = getMemoryStore();
       mem.events = mem.events.map((e) => (e.id === id ? updated : e));
+      markMemoryStoreDirty('schedule.update');
     }
 
     await cache.invalidatePattern('schedule:*');

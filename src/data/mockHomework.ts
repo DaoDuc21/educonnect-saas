@@ -1,4 +1,4 @@
-import { HomeworkAssignment, HomeworkSubmission } from '@/types';
+import type { HomeworkAssignment, HomeworkSubmission } from '@/types';
 
 export const mockHomeworkAssignments: HomeworkAssignment[] = [
   {

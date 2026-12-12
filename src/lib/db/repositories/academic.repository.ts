@@ -1,5 +1,6 @@
 import { isDbReachable, query } from '../client';
 import { getMemoryStore } from '../memoryStore';
+import { markMemoryStoreDirty } from '../persistence';
 import {
   AttendanceRecord,
   CourseResource,
@@ -88,6 +89,7 @@ export class AcademicRepository {
         });
       }
     }
+    markMemoryStoreDirty('academic.saveSessionAttendance');
     return this.listAttendance(sessionId);
   }
 
@@ -184,6 +186,7 @@ export class AcademicRepository {
           status: 'not_submitted',
         });
       }
+      markMemoryStoreDirty('academic.createHomework');
     }
     return hw;
   }
@@ -252,6 +255,7 @@ export class AcademicRepository {
 
     if (idx >= 0) mem.homeworkSubmissions[idx] = record;
     else mem.homeworkSubmissions.unshift(record);
+    markMemoryStoreDirty('academic.submitHomework');
     return record;
   }
 
@@ -311,6 +315,7 @@ export class AcademicRepository {
       rubricScores: payload.rubricScores,
       gradedAt: nowStr,
     };
+    markMemoryStoreDirty('academic.gradeHomework');
     return mem.homeworkSubmissions[idx];
   }
 
@@ -442,6 +447,7 @@ export class AcademicRepository {
       const idx = mem.quizzes.findIndex((q) => q.id === quiz.id);
       if (idx >= 0) mem.quizzes[idx] = quiz;
       else mem.quizzes.unshift(quiz);
+      markMemoryStoreDirty('academic.saveQuiz');
     }
 
     return quiz;
@@ -455,7 +461,9 @@ export class AcademicRepository {
     const mem = getMemoryStore();
     const before = mem.quizzes.length;
     mem.quizzes = mem.quizzes.filter((q) => q.id !== id);
-    return mem.quizzes.length < before;
+    const deleted = mem.quizzes.length < before;
+    if (deleted) markMemoryStoreDirty('academic.deleteQuiz');
+    return deleted;
   }
 
   public static async listQuizSubmissions(quizId?: string, studentId?: string): Promise<QuizSubmission[]> {
@@ -524,6 +532,7 @@ export class AcademicRepository {
       mem.quizSubmissions.unshift(submission);
       const stu = mem.students.find((s) => s.id === student.id);
       if (stu) stu.studyStreakDays = (stu.studyStreakDays || 0) + 1;
+      markMemoryStoreDirty('academic.submitQuizAttempt');
     }
 
     return { submission, quizWithSolutions: fullQuiz };
@@ -597,6 +606,7 @@ export class AcademicRepository {
       );
     } else {
       getMemoryStore().resources.unshift(resItem);
+      markMemoryStoreDirty('academic.createResource');
     }
     return resItem;
   }
@@ -638,6 +648,7 @@ export class AcademicRepository {
     } else {
       const mem = getMemoryStore();
       mem.resources = mem.resources.map((r) => (r.id === id ? updated : r));
+      markMemoryStoreDirty('academic.updateResource');
     }
     return updated;
   }
@@ -661,6 +672,8 @@ export class AcademicRepository {
     const mem = getMemoryStore();
     const before = mem.resources.length;
     mem.resources = mem.resources.filter((r) => r.id !== id);
-    return mem.resources.length < before;
+    const deleted = mem.resources.length < before;
+    if (deleted) markMemoryStoreDirty('academic.deleteResource');
+    return deleted;
   }
 }

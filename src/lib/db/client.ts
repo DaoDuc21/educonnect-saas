@@ -4,6 +4,7 @@
  */
 
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
+import { ensureMemoryStoreHydrated } from '@/lib/db/persistence';
 
 const DB_UP_TTL_MS = 30_000;
 const DB_BACKOFF_STEPS_MS: readonly number[] = process.env.DATABASE_URL
@@ -84,6 +85,7 @@ function runSingleFlightProbe(): Promise<boolean> {
 
 export async function isDbReachable(): Promise<boolean> {
   if (process.env.USE_MEMORY_STORE === 'true') {
+    await ensureMemoryStoreHydrated();
     return false;
   }
 
@@ -92,6 +94,7 @@ export async function isDbReachable(): Promise<boolean> {
     return true;
   }
   if (globalForDb.__educonnectDbDownUntil && now < globalForDb.__educonnectDbDownUntil) {
+    await ensureMemoryStoreHydrated();
     return false;
   }
 
@@ -99,10 +102,15 @@ export async function isDbReachable(): Promise<boolean> {
   // so hot API requests never stall waiting on a TCP timeout.
   if (globalForDb.__educonnectDbHasChecked && (globalForDb.__educonnectDbFailureCount || 0) > 0) {
     void runSingleFlightProbe();
+    await ensureMemoryStoreHydrated();
     return false;
   }
 
-  return runSingleFlightProbe();
+  const ok = await runSingleFlightProbe();
+  if (!ok) {
+    await ensureMemoryStoreHydrated();
+  }
+  return ok;
 }
 
 export async function query<T extends QueryResultRow = any>(
@@ -151,6 +159,15 @@ export async function checkDatabaseHealth(): Promise<{
   serverTime?: string;
   error?: string;
 }> {
+  if (process.env.USE_MEMORY_STORE === 'true') {
+    await ensureMemoryStoreHydrated();
+    return {
+      connected: false,
+      latencyMs: 0,
+      error: 'Configured for Local Disk + Google Drive persistence',
+    };
+  }
+
   const start = Date.now();
   try {
     const res = await query('SELECT NOW() as server_time');

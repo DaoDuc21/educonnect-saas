@@ -1,4 +1,4 @@
-import { AuthUser, UserRole, AdminRole } from '@/types';
+import type { AuthUser, UserRole, AdminRole } from '@/types';
 
 export interface AccountRecord extends AuthUser {
   password: string;

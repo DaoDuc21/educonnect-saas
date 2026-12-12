@@ -1,4 +1,4 @@
-import { AdmissionsLead } from '@/types';
+import type { AdmissionsLead } from '@/types';
 
 export const mockAdmissionsLeads: AdmissionsLead[] = [
   {

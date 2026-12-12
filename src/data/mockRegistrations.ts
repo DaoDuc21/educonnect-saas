@@ -1,4 +1,4 @@
-import { CourseRegistration } from '@/types';
+import type { CourseRegistration } from '@/types';
 
 export const mockCourseRegistrations: CourseRegistration[] = [
   {

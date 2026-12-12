@@ -44,10 +44,13 @@ describe('EduConnect Full-Stack HTTP API Integration', () => {
   let student2Cookie = '';
   let createdEventId = '';
 
-  it('GET /api/health returns 200 healthy or fallback_memory', async () => {
+  it('GET /api/health returns 200 healthy or fallback_memory with persistence status', async () => {
     const { status, json } = await apiFetch('/api/health');
     assert.equal(status, 200);
     assert.ok(json.status === 'healthy' || json.status === 'fallback_memory');
+    assert.ok(json.persistence);
+    assert.equal(json.persistence.hydrated, true);
+    assert.ok(json.persistence.stats.courses > 0);
   });
 
   it('GET /api/students without auth returns 401', async () => {
@@ -216,6 +219,18 @@ describe('EduConnect Full-Stack HTTP API Integration', () => {
     });
     assert.equal(readRes.status, 200);
     assert.equal(readRes.json.data.unreadCount, 0);
+  });
+
+  it('enforces super_admin RBAC on /api/admin/database and exposes persistence stats', async () => {
+    const stuDbRes = await apiFetch('/api/admin/database', { cookie: student1Cookie });
+    assert.equal(stuDbRes.status, 403);
+
+    const admDbRes = await apiFetch('/api/admin/database', { cookie: adminCookie });
+    assert.equal(admDbRes.status, 200);
+    assert.equal(admDbRes.json.success, true);
+    assert.ok(admDbRes.json.persistence);
+    assert.ok(admDbRes.json.persistence.revision >= 0);
+    assert.ok(admDbRes.json.persistence.stats.students > 0);
   });
 
   it('POST /api/auth/logout clears session (200) and /login?expired=1 breaks stale cookie loops', async () => {

@@ -1,6 +1,7 @@
 import { isDbReachable, query } from '../client';
 import { cache } from '../redis';
 import { getMemoryStore } from '../memoryStore';
+import { markMemoryStoreDirty } from '../persistence';
 import { Course } from '@/types';
 import { sanitizeExternalUrl } from '@/lib/utils';
 
@@ -112,6 +113,7 @@ export class CourseRepository {
       );
     } else {
       getMemoryStore().courses.unshift(newCourse);
+      markMemoryStoreDirty('courses.create');
     }
 
     await cache.invalidatePattern('courses:*');
@@ -159,6 +161,7 @@ export class CourseRepository {
     } else {
       const mem = getMemoryStore();
       mem.courses = mem.courses.map((c) => (c.id === id ? updated : c));
+      markMemoryStoreDirty('courses.update');
     }
 
     await cache.invalidatePattern('courses:*');
@@ -174,8 +177,12 @@ export class CourseRepository {
     const mem = getMemoryStore();
     const before = mem.courses.length;
     mem.courses = mem.courses.filter((c) => c.id !== id);
+    const removed = mem.courses.length < before;
+    if (removed) {
+      markMemoryStoreDirty('courses.remove');
+    }
     await cache.invalidatePattern('courses:*');
-    return mem.courses.length < before;
+    return removed;
   }
 
   public static async search(searchTerm: string): Promise<Course[]> {

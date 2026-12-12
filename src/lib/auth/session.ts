@@ -5,6 +5,7 @@ import { AuthUser } from '@/types';
 import { isDbReachable, query } from '@/lib/db/client';
 import { cache } from '@/lib/db/redis';
 import { getMemoryStore, StoredUserRecord } from '@/lib/db/memoryStore';
+import { markMemoryStoreDirty } from '@/lib/db/persistence';
 import {
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
@@ -156,6 +157,7 @@ export async function revokeSession(sessionId: string): Promise<void> {
     const mem = getMemoryStore();
     mem.sessions.delete(sessionId);
     mem.revokedSessions.add(sessionId);
+    markMemoryStoreDirty('session.revoke');
   }
 }
 
@@ -173,6 +175,7 @@ export async function revokeUserSessions(userId: string): Promise<void> {
         mem.revokedSessions.add(sid);
       }
     }
+    markMemoryStoreDirty('session.revokeUser');
   }
 }
 

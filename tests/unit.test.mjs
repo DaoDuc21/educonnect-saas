@@ -1,5 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import { hashPassword, verifyPassword } from '../src/lib/auth/password.ts';
 import {
@@ -16,6 +20,24 @@ import {
   stripQuizAnswersForStudent,
 } from '../src/lib/quizEvaluator.ts';
 import { filterSafeColumns } from '../src/lib/db/sync.ts';
+import {
+  callAppsScriptBridge,
+  signBridgeRequest,
+  verifyBridgeSignature,
+} from '../src/lib/db/gdriveBridge.ts';
+import {
+  deserializeMemoryState,
+  ensureMemoryStoreHydrated,
+  flushLocalSnapshotNow,
+  markMemoryStoreDirty,
+  pickNewerSnapshot,
+  pullFromDrive,
+  resetPersistenceControllerForTest,
+  restoreDriveBackup,
+  serializeMemoryState,
+  syncNowToDrive,
+} from '../src/lib/db/persistence.ts';
+import { getMemoryStore, resetMemoryStore } from '../src/lib/db/memoryStore.ts';
 
 describe('Auth Password Hashing (scrypt)', () => {
   it('hashes and verifies matching password with random salt', () => {
@@ -297,5 +319,274 @@ describe('Sync SQL Column Allowlist', () => {
       () => filterSafeColumns('unknown_table', { id: '1' }),
       /Unsupported sync table/
     );
+  });
+});
+
+describe('Google Drive Apps Script Bridge & Local Persistence', () => {
+  it('signs and verifies HMAC-SHA256 requests and rejects tampering or stale timestamps', () => {
+    const secret = 'test-bridge-secret-32-chars-minimum-length';
+    const signed = signBridgeRequest('write', '{"revision":5}', secret, {
+      ts: 1_700_000_000,
+      nonce: 'abc123def456',
+    });
+
+    assert.equal(
+      verifyBridgeSignature(signed, secret, 1_700_000_010).ok,
+      true
+    );
+    assert.equal(
+      verifyBridgeSignature({ ...signed, payloadText: '{"revision":6}' }, secret, 1_700_000_010).errorCode,
+      'UNAUTHORIZED'
+    );
+    assert.equal(
+      verifyBridgeSignature(signed, 'wrong-secret', 1_700_000_010).errorCode,
+      'UNAUTHORIZED'
+    );
+    assert.equal(
+      verifyBridgeSignature(signed, secret, 1_700_001_000).errorCode,
+      'TIMESTAMP_EXPIRED'
+    );
+  });
+
+  it('handles Google Apps Script HTTP 302 redirect (POST -> GET) and rejects login redirects', async () => {
+    const secret = 'mock-bridge-secret-for-redirect-test-1234';
+    const echoPayloads = new Map();
+
+    const server = http.createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/exec') {
+        let raw = '';
+        req.on('data', (chunk) => (raw += chunk));
+        req.on('end', () => {
+          const body = JSON.parse(raw);
+          const check = verifyBridgeSignature(body, secret);
+          if (!check.ok) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, errorCode: check.errorCode }));
+            return;
+          }
+          if (body.action === 'ping' && body.payloadText === 'FORCE_LOGIN_REDIRECT') {
+            res.writeHead(302, {
+              Location: 'https://accounts.google.com/ServiceLogin?continue=https://script.google.com',
+            });
+            res.end();
+            return;
+          }
+          const token = `echo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          echoPayloads.set(token, {
+            ok: true,
+            action: body.action,
+            folderName: 'PunEdu_Database',
+            serverTime: new Date().toISOString(),
+          });
+          res.writeHead(302, { Location: `/echo?tok=${token}` });
+          res.end();
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && req.url?.startsWith('/echo?')) {
+        const u = new URL(req.url, 'http://127.0.0.1');
+        const tok = u.searchParams.get('tok') || '';
+        const data = echoPayloads.get(tok);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(data || { ok: false, errorCode: 'NOT_FOUND' }));
+        return;
+      }
+
+      res.writeHead(405);
+      res.end();
+    });
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const baseUrl = `http://127.0.0.1:${addr.port}/exec`;
+
+    try {
+      const pingRes = await callAppsScriptBridge({
+        action: 'ping',
+        config: { url: baseUrl, secret },
+      });
+      assert.equal(pingRes.ok, true);
+      assert.equal(pingRes.folderName, 'PunEdu_Database');
+
+      await assert.rejects(
+        () =>
+          callAppsScriptBridge({
+            action: 'ping',
+            payloadText: 'FORCE_LOGIN_REDIRECT',
+            config: { url: baseUrl, secret },
+          }),
+        /APPS_SCRIPT_AUTH_REQUIRED/
+      );
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('persists local atomic snapshots, preserves Map/Set, syncs with Mock Drive, and prevents stale overwrites', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'punedu-persist-'));
+    const localDbFile = path.join(tmpDir, 'educonnect-db.json');
+    const secret = 'test-persist-secret-key-at-least-32-chars';
+
+    const prevLocalPath = process.env.LOCAL_DB_PATH;
+    const prevBridgeUrl = process.env.GDRIVE_APPS_SCRIPT_URL;
+    const prevBridgeSecret = process.env.GDRIVE_SYNC_SECRET;
+    const prevDisableDrive = process.env.DISABLE_DRIVE_SYNC;
+
+    let remotePrimaryText = '';
+    let remoteRevision = 0;
+    const remoteBackups = new Map();
+
+    const server = http.createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/exec') {
+        let raw = '';
+        req.on('data', (c) => (raw += c));
+        req.on('end', () => {
+          const body = JSON.parse(raw);
+          const check = verifyBridgeSignature(body, secret);
+          if (!check.ok) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, errorCode: check.errorCode }));
+            return;
+          }
+
+          let out = { ok: false, errorCode: 'UNKNOWN' };
+          if (body.action === 'read') {
+            out = remotePrimaryText
+              ? { ok: true, action: 'read', exists: true, payloadText: remotePrimaryText, revision: remoteRevision }
+              : { ok: true, action: 'read', exists: false, payloadText: '', revision: 0 };
+          } else if (body.action === 'write') {
+            const env = JSON.parse(body.payloadText);
+            if (!body.force && env.revision < remoteRevision) {
+              out = { ok: false, errorCode: 'STALE_REVISION', serverRevision: remoteRevision };
+            } else if (!body.force && remotePrimaryText && env.revision === remoteRevision) {
+              const cur = JSON.parse(remotePrimaryText);
+              out =
+                cur.checksumSha256 === env.checksumSha256
+                  ? { ok: true, action: 'write', idempotent: true, revision: env.revision }
+                  : { ok: false, errorCode: 'STALE_REVISION', serverRevision: remoteRevision };
+            } else {
+              remotePrimaryText = body.payloadText;
+              remoteRevision = env.revision;
+              remoteBackups.set('bk-daily-1', {
+                id: 'bk-daily-1',
+                name: 'educonnect-2026-12-12.json',
+                sizeBytes: Buffer.byteLength(body.payloadText),
+                updatedAt: new Date().toISOString(),
+                payloadText: body.payloadText,
+              });
+              out = { ok: true, action: 'write', idempotent: false, revision: env.revision };
+            }
+          } else if (body.action === 'list_backups') {
+            out = {
+              ok: true,
+              action: 'list_backups',
+              backups: Array.from(remoteBackups.values()).map(({ payloadText: _, ...meta }) => meta),
+            };
+          } else if (body.action === 'restore_backup') {
+            const bk = remoteBackups.get(body.backupFileId);
+            out = bk
+              ? { ok: true, action: 'restore_backup', backupName: bk.name, payloadText: bk.payloadText }
+              : { ok: false, errorCode: 'NOT_FOUND' };
+          }
+
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(out));
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const mockUrl = `http://127.0.0.1:${addr.port}/exec`;
+
+    try {
+      process.env.LOCAL_DB_PATH = localDbFile;
+      process.env.GDRIVE_APPS_SCRIPT_URL = mockUrl;
+      process.env.GDRIVE_SYNC_SECRET = secret;
+      process.env.DISABLE_DRIVE_SYNC = 'false';
+
+      resetMemoryStore();
+      resetPersistenceControllerForTest({ localFilePath: localDbFile });
+
+      // Hydrate fresh seed & mutate Map/Set + courses
+      await ensureMemoryStoreHydrated();
+      const mem = getMemoryStore();
+      mem.sessions.set('sess-active-1', {
+        id: 'sess-active-1',
+        userId: 'adm-1',
+        expiresAt: Date.now() + 60_000,
+        createdAt: Date.now(),
+      });
+      mem.revokedSessions.add('sess-revoked-old');
+      mem.revokedUsersBefore.set('stu-2', 1_700_000_000_000);
+      mem.courses.unshift({
+        ...mem.courses[0],
+        id: 'course-gdrive-test',
+        title: 'Khóa học Đồng bộ Google Drive',
+      });
+      markMemoryStoreDirty('unit.test.createCourse');
+      await flushLocalSnapshotNow();
+
+      const sync1 = await syncNowToDrive();
+      assert.equal(sync1.ok, true);
+      assert.equal(sync1.revision, 1);
+
+      // Idempotent retry of same revision succeeds
+      const syncIdem = await syncNowToDrive();
+      assert.equal(syncIdem.ok, true);
+      assert.equal(syncIdem.idempotent, true);
+
+      // Verify Map/Set roundtrip
+      const ser = serializeMemoryState(mem);
+      const deser = deserializeMemoryState(ser);
+      assert.equal(deser.sessions.get('sess-active-1')?.userId, 'adm-1');
+      assert.equal(deser.revokedSessions.has('sess-revoked-old'), true);
+      assert.equal(deser.revokedUsersBefore.get('stu-2'), 1_700_000_000_000);
+
+      // Simulate cold boot when local disk is wiped -> hydrates from Mock Drive
+      fs.unlinkSync(localDbFile);
+      resetMemoryStore();
+      resetPersistenceControllerForTest({ localFilePath: localDbFile });
+      await ensureMemoryStoreHydrated();
+      assert.ok(getMemoryStore().courses.some((c) => c.id === 'course-gdrive-test'));
+      assert.equal(getMemoryStore().revokedSessions.has('sess-revoked-old'), true);
+
+      // Simulate stale write rejected (remote rev > incoming rev)
+      assert.equal(
+        pickNewerSnapshot(
+          { schemaVersion: 1, revision: 1, updatedAt: '2026-12-12T10:00:00Z', sourceInstanceId: 'a', checksumSha256: 'x', state: ser },
+          { schemaVersion: 1, revision: 2, updatedAt: '2026-12-12T09:00:00Z', sourceInstanceId: 'b', checksumSha256: 'y', state: ser }
+        ),
+        'gdrive'
+      );
+
+      // Pull & Restore backup preserve admin active session
+      const pullRes = await pullFromDrive({ preserveSessionId: 'sess-active-1' });
+      assert.equal(pullRes.ok, true);
+      assert.equal(getMemoryStore().sessions.get('sess-active-1')?.userId, 'adm-1');
+
+      const restoreRes = await restoreDriveBackup('bk-daily-1', {
+        preserveSessionId: 'sess-active-1',
+      });
+      assert.equal(restoreRes.ok, true);
+      assert.equal(getMemoryStore().sessions.get('sess-active-1')?.userId, 'adm-1');
+    } finally {
+      resetPersistenceControllerForTest();
+      resetMemoryStore();
+      if (prevLocalPath === undefined) delete process.env.LOCAL_DB_PATH;
+      else process.env.LOCAL_DB_PATH = prevLocalPath;
+      if (prevBridgeUrl === undefined) delete process.env.GDRIVE_APPS_SCRIPT_URL;
+      else process.env.GDRIVE_APPS_SCRIPT_URL = prevBridgeUrl;
+      if (prevBridgeSecret === undefined) delete process.env.GDRIVE_SYNC_SECRET;
+      else process.env.GDRIVE_SYNC_SECRET = prevBridgeSecret;
+      if (prevDisableDrive === undefined) delete process.env.DISABLE_DRIVE_SYNC;
+      else process.env.DISABLE_DRIVE_SYNC = prevDisableDrive;
+      await new Promise((resolve) => server.close(resolve));
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

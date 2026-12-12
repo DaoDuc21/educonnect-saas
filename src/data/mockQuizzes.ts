@@ -1,4 +1,4 @@
-import { Quiz, QuizSubmission } from '@/types';
+import type { Quiz, QuizSubmission } from '@/types';
 
 // ============================================================================
 // 1. MOCK QUIZZES REPOSITORY (Requirement R3)

@@ -1,4 +1,4 @@
-import { Conversation, ChatMessage } from '@/types';
+import type { Conversation, ChatMessage } from '@/types';
 
 export const mockConversations: Conversation[] = [
   {

@@ -1,4 +1,4 @@
-import { CourseResource, SubjectType } from '@/types';
+import type { CourseResource, SubjectType } from '@/types';
 
 export const mockCourseResources: CourseResource[] = [
   {

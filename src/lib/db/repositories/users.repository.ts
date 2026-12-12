@@ -1,5 +1,6 @@
 import { isDbReachable, query } from '../client';
 import { getMemoryStore, toAdminAccounts } from '../memoryStore';
+import { markMemoryStoreDirty } from '../persistence';
 import { hashPassword } from '@/lib/auth/password';
 import { AdminAccount, AdminRole, RolePermission, Student, Tutor } from '@/types';
 import { sanitizeExternalUrl } from '@/lib/utils';
@@ -77,6 +78,7 @@ export class UsersRepository {
         status: 'active',
         lastLogin: account.lastLogin,
       });
+      markMemoryStoreDirty('users.createAdminAccount');
     }
     return account;
   }
@@ -105,6 +107,7 @@ export class UsersRepository {
         if (sess.userId === userId) mem.sessions.delete(sid);
       }
     }
+    markMemoryStoreDirty('users.updateUserStatus');
     return true;
   }
 
@@ -146,6 +149,7 @@ export class UsersRepository {
         if (patch.quote !== undefined) t.quote = patch.quote;
       }
     }
+    markMemoryStoreDirty('users.updateProfile');
     return true;
   }
 
@@ -189,6 +193,7 @@ export class UsersRepository {
     const perm = mem.permissions.find((p) => p.id === permId);
     if (!perm) return null;
     perm[role] = enabled;
+    markMemoryStoreDirty('users.togglePermission');
     return { ...perm };
   }
 
@@ -279,6 +284,7 @@ export class UsersRepository {
         status: 'active',
         lastLogin: 'Mới tạo',
       });
+      markMemoryStoreDirty('users.createTutor');
     }
     return tutor;
   }
@@ -315,6 +321,7 @@ export class UsersRepository {
     } else {
       const mem = getMemoryStore();
       mem.tutors = mem.tutors.map((t) => (t.id === tutorId ? updated : t));
+      markMemoryStoreDirty('users.updateTutorSalary');
     }
     return updated;
   }
@@ -331,6 +338,7 @@ export class UsersRepository {
         ? { ...t, salaryStatus: 'approved', approvedAt: nowStr, approvedBy }
         : t
     );
+    markMemoryStoreDirty('users.batchApproveSalaries');
     return [...mem.tutors];
   }
 
@@ -407,6 +415,7 @@ export class UsersRepository {
         status: 'active',
         lastLogin: 'Mới tạo',
       });
+      markMemoryStoreDirty('users.createStudent');
     }
     return student;
   }
@@ -434,6 +443,7 @@ export class UsersRepository {
     } else {
       const mem = getMemoryStore();
       mem.students = mem.students.map((s) => (s.id === id ? updated : s));
+      markMemoryStoreDirty('users.updateStudent');
     }
     return updated;
   }

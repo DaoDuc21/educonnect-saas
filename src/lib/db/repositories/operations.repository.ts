@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { isDbReachable, query } from '../client';
 import { getMemoryStore } from '../memoryStore';
+import { markMemoryStoreDirty } from '../persistence';
 import {
   AdmissionsLead,
   AppNotification,
@@ -82,6 +83,7 @@ export class OperationsRepository {
       );
     } else {
       getMemoryStore().notifications.unshift(notif);
+      markMemoryStoreDirty('operations.addNotification');
     }
     return notif;
   }
@@ -92,6 +94,7 @@ export class OperationsRepository {
     } else {
       const mem = getMemoryStore();
       mem.notifications = mem.notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+      markMemoryStoreDirty('operations.markNotificationRead');
     }
   }
 
@@ -106,6 +109,7 @@ export class OperationsRepository {
       const set = new Set(ids);
       const mem = getMemoryStore();
       mem.notifications = mem.notifications.map((n) => (set.has(n.id) ? { ...n, isRead: true } : n));
+      markMemoryStoreDirty('operations.markAllNotificationsRead');
     }
   }
 
@@ -115,6 +119,7 @@ export class OperationsRepository {
     } else {
       const mem = getMemoryStore();
       mem.notifications = mem.notifications.filter((n) => n.id !== id);
+      markMemoryStoreDirty('operations.deleteNotification');
     }
   }
 
@@ -178,6 +183,7 @@ export class OperationsRepository {
       );
     } else {
       getMemoryStore().invoices.unshift(inv);
+      markMemoryStoreDirty('operations.createInvoice');
     }
     return inv;
   }
@@ -221,6 +227,7 @@ export class OperationsRepository {
       status: nextStatus,
       paymentDate: paymentDate ?? mem.invoices[idx].paymentDate,
     };
+    markMemoryStoreDirty('operations.updateInvoiceStatus');
     return mem.invoices[idx];
   }
 
@@ -299,6 +306,7 @@ export class OperationsRepository {
       );
     } else {
       getMemoryStore().registrations.unshift(reg);
+      markMemoryStoreDirty('operations.createRegistration');
     }
     return reg;
   }
@@ -442,6 +450,7 @@ export class OperationsRepository {
     } else {
       const mem = getMemoryStore();
       mem.registrations = mem.registrations.map((r) => (r.id === id ? updated : r));
+      markMemoryStoreDirty('operations.processRegistrationAction');
     }
 
     return { registration: updated, generatedEvents };
@@ -495,6 +504,7 @@ export class OperationsRepository {
       );
     } else {
       getMemoryStore().leads.unshift(lead);
+      markMemoryStoreDirty('operations.createLead');
     }
     return lead;
   }
@@ -532,6 +542,7 @@ export class OperationsRepository {
       requestedAt: status === 'pending_provision' ? nowStr : mem.leads[idx].requestedAt,
       provisionedAt: status === 'provisioned' ? nowStr : mem.leads[idx].provisionedAt,
     };
+    markMemoryStoreDirty('operations.updateLeadStatus');
     return mem.leads[idx];
   }
 
@@ -678,6 +689,7 @@ export class OperationsRepository {
       );
     } else {
       mem.conversations.unshift(conv);
+      markMemoryStoreDirty('operations.createConversation');
     }
     return conv;
   }
@@ -733,6 +745,7 @@ export class OperationsRepository {
       mem.conversations = mem.conversations.map((c) =>
         c.id === conversationId ? { ...c, lastMessage: preview, lastMessageTime: 'Vừa xong' } : c
       );
+      markMemoryStoreDirty('operations.sendMessage');
     }
     return msg;
   }
@@ -766,6 +779,7 @@ export class OperationsRepository {
     const idx = mem.conversations.findIndex((c) => c.id === id);
     if (idx < 0) return null;
     mem.conversations[idx] = { ...mem.conversations[idx], ...patch };
+    markMemoryStoreDirty('operations.updateConversation');
     return mem.conversations[idx];
   }
 

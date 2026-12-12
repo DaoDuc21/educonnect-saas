@@ -9,6 +9,7 @@ import {
 } from '@/lib/auth/session';
 import { isDbReachable, query } from '@/lib/db/client';
 import { getMemoryStore } from '@/lib/db/memoryStore';
+import { markMemoryStoreDirty } from '@/lib/db/persistence';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,10 @@ export async function POST(req: NextRequest) {
       await query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [newHash, userRecord.id]);
     } else {
       const memUser = getMemoryStore().users.find((u) => u.id === userRecord.id);
-      if (memUser) memUser.passwordHash = newHash;
+      if (memUser) {
+        memUser.passwordHash = newHash;
+        markMemoryStoreDirty('auth.changePassword');
+      }
     }
 
     // Revoke older sessions and issue a fresh cookie for this session

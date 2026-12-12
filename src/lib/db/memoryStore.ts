@@ -1,4 +1,4 @@
-import {
+import type {
   AdminAccount,
   AdmissionsLead,
   AppNotification,
@@ -390,7 +390,7 @@ function buildUnifiedEvents(): ScheduleEvent[] {
   ];
 }
 
-function buildInitialState(): MemoryDatabaseState {
+export function buildInitialState(): MemoryDatabaseState {
   const tutorsCopy: Tutor[] = JSON.parse(JSON.stringify(mockTutors));
   tutorsCopy[0].avatar = 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80';
 
@@ -744,17 +744,26 @@ function buildInitialState(): MemoryDatabaseState {
 
 const globalForMem = globalThis as unknown as {
   __educonnectMemoryDb?: MemoryDatabaseState;
+  __educonnectSyncHydrateHook?: () => void;
+  __educonnectResetRevisionHook?: () => void;
 };
 
 export function getMemoryStore(): MemoryDatabaseState {
   if (!globalForMem.__educonnectMemoryDb) {
     globalForMem.__educonnectMemoryDb = buildInitialState();
+    globalForMem.__educonnectSyncHydrateHook?.();
   }
+  return globalForMem.__educonnectMemoryDb;
+}
+
+export function replaceMemoryStoreState(nextState: MemoryDatabaseState): MemoryDatabaseState {
+  globalForMem.__educonnectMemoryDb = nextState;
   return globalForMem.__educonnectMemoryDb;
 }
 
 export function resetMemoryStore(): MemoryDatabaseState {
   globalForMem.__educonnectMemoryDb = buildInitialState();
+  globalForMem.__educonnectResetRevisionHook?.();
   return globalForMem.__educonnectMemoryDb;
 }
 
