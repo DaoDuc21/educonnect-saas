@@ -320,15 +320,18 @@ export const Sidebar = React.memo(function Sidebar({
         <div className="p-3 border-t border-[#E2E8F0]">
           <div className="p-2 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-2">
             <Link href="/profile" onClick={onClose} className="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={
-                  currentUser?.avatar ||
-                  'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80'
-                }
-                alt={currentUser?.name || 'Người dùng'}
-                className="w-8 h-8 rounded-lg object-cover border border-[#E2E8F0] shrink-0"
-              />
+              {currentUser?.avatar ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={currentUser.avatar}
+                  alt={currentUser?.name || 'Người dùng'}
+                  className="w-8 h-8 rounded-lg object-cover border border-[#E2E8F0] shrink-0"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-lg bg-[#FFF1F2] text-[#DC2626] border border-[#FECDD3] flex items-center justify-center text-xs font-bold shrink-0">
+                  {(currentUser?.name || 'E').trim().charAt(0).toUpperCase()}
+                </div>
+              )}
               <div className="min-w-0">
                 <span className="font-semibold text-xs text-[#0F172A] truncate block leading-tight">
                   {currentUser?.name || 'Đang tải'}

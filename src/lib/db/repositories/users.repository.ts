@@ -3,7 +3,7 @@ import { getMemoryStore, toAdminAccounts } from '../memoryStore';
 import { markMemoryStoreDirty } from '../persistence';
 import { hashPassword } from '@/lib/auth/password';
 import { AdminAccount, AdminRole, RolePermission, Student, Tutor } from '@/types';
-import { sanitizeExternalUrl } from '@/lib/utils';
+import { sanitizeAvatarUrl, sanitizeExternalUrl } from '@/lib/utils';
 
 export class UsersRepository {
   public static async listAdminAccounts(): Promise<AdminAccount[]> {
@@ -115,16 +115,28 @@ export class UsersRepository {
     userId: string,
     patch: { name?: string; phone?: string; avatar?: string; title?: string; quote?: string }
   ) {
-    const safeAvatar = patch.avatar ? sanitizeExternalUrl(patch.avatar) : undefined;
+    const clearAvatar = patch.avatar === '';
+    const safeAvatar =
+      !clearAvatar && typeof patch.avatar === 'string' && patch.avatar.trim()
+        ? sanitizeAvatarUrl(patch.avatar)
+        : undefined;
+
     if (await isDbReachable()) {
       await query(
         `UPDATE users SET
           full_name = COALESCE($2, full_name),
           phone = COALESCE($3, phone),
-          avatar_url = COALESCE($4, avatar_url),
-          title = COALESCE($5, title)
+          avatar_url = CASE WHEN $4::boolean THEN '' ELSE COALESCE($5, avatar_url) END,
+          title = COALESCE($6, title)
          WHERE id = $1`,
-        [userId, patch.name?.trim() || null, patch.phone?.trim() ?? null, safeAvatar || null, patch.title?.trim() || null]
+        [
+          userId,
+          patch.name?.trim() || null,
+          patch.phone?.trim() ?? null,
+          clearAvatar,
+          safeAvatar || null,
+          patch.title?.trim() || null,
+        ]
       );
       if (patch.quote !== undefined) {
         await query(`UPDATE tutor_profiles SET quote = $2 WHERE user_id = $1`, [userId, patch.quote]);
@@ -137,7 +149,8 @@ export class UsersRepository {
     if (!u) return false;
     if (patch.name?.trim()) u.name = patch.name.trim();
     if (patch.phone !== undefined) u.phone = patch.phone.trim();
-    if (safeAvatar) u.avatar = safeAvatar;
+    if (clearAvatar) u.avatar = '';
+    else if (safeAvatar) u.avatar = safeAvatar;
     if (patch.title?.trim()) u.title = patch.title.trim();
 
     if (u.role === 'tutor') {
@@ -145,7 +158,8 @@ export class UsersRepository {
       if (t) {
         if (patch.name?.trim()) t.name = patch.name.trim();
         if (patch.phone !== undefined) t.phone = patch.phone.trim();
-        if (safeAvatar) t.avatar = safeAvatar;
+        if (clearAvatar) t.avatar = '';
+        else if (safeAvatar) t.avatar = safeAvatar;
         if (patch.quote !== undefined) t.quote = patch.quote;
       }
     }

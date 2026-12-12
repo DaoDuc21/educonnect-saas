@@ -12,6 +12,7 @@ import {
 } from '../src/lib/auth/edge-token.ts';
 import {
   getVietnameseDayLabel,
+  sanitizeAvatarUrl,
   sanitizeExternalUrl,
 } from '../src/lib/utils.ts';
 import { validateSmartScheduleConflict } from '../src/lib/scheduleValidator.ts';
@@ -109,6 +110,19 @@ describe('Utils Security & Localization', () => {
     assert.equal(getVietnameseDayLabel(6), 'Thứ 7');
     assert.equal(getVietnameseDayLabel(7), 'Chủ Nhật');
     assert.equal(getVietnameseDayLabel(99), 'Không xác định');
+  });
+
+  it('sanitizeAvatarUrl permits https and compact PNG/JPEG/WEBP data URLs while blocking SVG/XSS/oversized payloads', () => {
+    const validPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const validWebp = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+    assert.equal(sanitizeAvatarUrl(validPng), validPng);
+    assert.equal(sanitizeAvatarUrl(validWebp), validWebp);
+    assert.equal(sanitizeAvatarUrl('https://example.com/avatar.png'), 'https://example.com/avatar.png');
+
+    assert.equal(sanitizeAvatarUrl('data:image/svg+xml;base64,PHN2Zy8+'), undefined);
+    assert.equal(sanitizeAvatarUrl('data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=='), undefined);
+    assert.equal(sanitizeAvatarUrl('javascript:alert(1)'), undefined);
+    assert.equal(sanitizeAvatarUrl(`data:image/jpeg;base64,${'A'.repeat(250_005)}`), undefined);
   });
 });
 

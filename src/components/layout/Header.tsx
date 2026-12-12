@@ -225,12 +225,18 @@ export const Header = React.memo(function Header({
                   href="/profile"
                   className="hidden xl:flex items-center gap-2 h-9 px-2.5 rounded-xl hover:bg-[#F1F5F9] transition-colors"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={currentUser.avatar}
-                    alt={currentUser.name}
-                    className="w-6 h-6 rounded-md object-cover border border-[#E2E8F0]"
-                  />
+                  {currentUser.avatar ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={currentUser.avatar}
+                      alt={currentUser.name}
+                      className="w-6 h-6 rounded-md object-cover border border-[#E2E8F0]"
+                    />
+                  ) : (
+                    <span className="w-6 h-6 rounded-md bg-[#FFF1F2] text-[#DC2626] border border-[#FECDD3] flex items-center justify-center text-[11px] font-bold">
+                      {currentUser.name.trim().charAt(0).toUpperCase() || 'U'}
+                    </span>
+                  )}
                   <span className="text-xs font-semibold text-[#0F172A]">
                     {getShortVietnameseName(currentUser.name)}
                   </span>

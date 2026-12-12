@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { UsersRepository } from '@/lib/db/repositories/users.repository';
 import { requireAdminRoles, requireAuth } from '@/lib/auth/rbac';
 import { invalidateUserSessionCache } from '@/lib/auth/session';
+import { sanitizeAvatarUrl } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +31,13 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   // Profile self-update (or super_admin updating user)
   if (auth.user.id !== params.id && !(auth.user.role === 'admin' && auth.user.adminRole === 'super_admin')) {
     return NextResponse.json({ success: false, error: 'Không có quyền cập nhật hồ sơ này.' }, { status: 403 });
+  }
+
+  if (typeof body.avatar === 'string' && body.avatar.trim() !== '' && !sanitizeAvatarUrl(body.avatar)) {
+    return NextResponse.json(
+      { success: false, error: 'Định dạng ảnh đại diện không hợp lệ hoặc vượt quá dung lượng cho phép.' },
+      { status: 400 }
+    );
   }
 
   const ok = await UsersRepository.updateProfile(params.id, body);

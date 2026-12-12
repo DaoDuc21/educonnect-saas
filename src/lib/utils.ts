@@ -37,6 +37,30 @@ export function sanitizeExternalUrl(url?: string | null): string | undefined {
   }
 }
 
+const SAFE_DATA_IMAGE_REGEX =
+  /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+const MAX_AVATAR_DATA_URL_LENGTH = 250_000;
+
+/**
+ * Validates profile avatars: permits http(s) URLs or compact PNG/JPEG/WEBP base64 data URLs.
+ * Blocks SVG/HTML/javascript XSS payloads and oversized data blobs.
+ */
+export function sanitizeAvatarUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.toLowerCase().startsWith('data:')) {
+    if (
+      trimmed.length <= MAX_AVATAR_DATA_URL_LENGTH &&
+      SAFE_DATA_IMAGE_REGEX.test(trimmed)
+    ) {
+      return trimmed;
+    }
+    return undefined;
+  }
+  return sanitizeExternalUrl(trimmed);
+}
+
 /**
  * Maps dayOfWeek (1=Mon .. 7=Sun) to proper Vietnamese label (never "Thứ 8").
  */
