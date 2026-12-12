@@ -36,6 +36,7 @@ import { mockAdmissionsLeads } from '@/data/mockAdmissions';
 import { mockHomeworkAssignments, mockHomeworkSubmissions } from '@/data/mockHomework';
 import { mockCourseResources } from '@/data/mockResources';
 import { mockQuizzes } from '@/data/mockQuizzes';
+import { hashPassword } from '@/lib/auth/password';
 
 export interface StoredUserRecord {
   id: string;
@@ -390,7 +391,110 @@ function buildUnifiedEvents(): ScheduleEvent[] {
   ];
 }
 
+let cachedPlainBootstrapPwd = '';
+let cachedPlainBootstrapHash = '';
+let warnedInvalidHash = false;
+let warnedMissingBootstrap = false;
+
+export function resolveBootstrapAdminHash(): string {
+  const envHash = (process.env.ADMIN_PASSWORD_HASH || '').trim();
+  if (envHash) {
+    if (/^scrypt\$[a-f0-9]+\$[a-f0-9]+$/i.test(envHash)) {
+      return envHash;
+    }
+    if (!warnedInvalidHash) {
+      warnedInvalidHash = true;
+      console.warn('[Auth Bootstrap] ADMIN_PASSWORD_HASH không đúng định dạng scrypt$salt$hash.');
+    }
+  }
+
+  const envPlain = (process.env.ADMIN_PASSWORD || '').trim();
+  if (envPlain) {
+    if (envPlain !== cachedPlainBootstrapPwd || !cachedPlainBootstrapHash) {
+      cachedPlainBootstrapPwd = envPlain;
+      cachedPlainBootstrapHash = hashPassword(envPlain);
+    }
+    return cachedPlainBootstrapHash;
+  }
+
+  if (
+    !warnedMissingBootstrap &&
+    process.env.NODE_ENV !== 'test' &&
+    process.env.SEED_DEMO_DATA !== 'true'
+  ) {
+    warnedMissingBootstrap = true;
+    console.warn(
+      '[Auth Bootstrap] Chưa cấu hình ADMIN_PASSWORD_HASH hoặc ADMIN_PASSWORD trong .env — tài khoản Admin đang tạm khóa đăng nhập.'
+    );
+  }
+  return '';
+}
+
+export function buildProductionInitialState(): MemoryDatabaseState {
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@taskeduca.id.vn').trim().toLowerCase();
+  const adminName = (process.env.ADMIN_NAME || 'Quản Trị Viên EduConnect').trim();
+  const adminPasswordHash = resolveBootstrapAdminHash();
+
+  const defaultOnlineRoom: Classroom = {
+    id: 'room-online-1',
+    name: 'Phòng Học Trực Tuyến (Google Meet)',
+    type: 'online',
+    capacity: 30,
+    facilities: ['Google Meet', 'Bảng trắng trực tuyến'],
+    location: 'Online',
+    status: 'active',
+  };
+
+  return {
+    users: [
+      {
+        id: 'adm-1',
+        email: adminEmail,
+        passwordHash: adminPasswordHash,
+        name: adminName,
+        avatar: '',
+        role: 'admin',
+        adminRole: 'super_admin',
+        title: 'Giám Đốc Trung Tâm (Super Admin)',
+        phone: '',
+        department: 'Ban Giám Đốc',
+        status: 'active',
+        lastLogin: 'Chưa đăng nhập',
+      },
+    ],
+    sessions: new Map(),
+    revokedSessions: new Set(),
+    revokedUsersBefore: new Map(),
+    permissions: JSON.parse(JSON.stringify(mockPermissionsMatrix)),
+    classrooms: [defaultOnlineRoom],
+    tutors: [],
+    tutorAvailability: [],
+    students: [],
+    courses: [],
+    registrations: [],
+    events: [],
+    attendance: [],
+    invoices: [],
+    homework: [],
+    homeworkSubmissions: [],
+    quizzes: [],
+    quizSubmissions: [],
+    leads: [],
+    notifications: [],
+    resources: [],
+    conversations: [],
+    chatMessages: [],
+  };
+}
+
 export function buildInitialState(): MemoryDatabaseState {
+  if (process.env.SEED_DEMO_DATA === 'true') {
+    return buildDemoInitialState();
+  }
+  return buildProductionInitialState();
+}
+
+function buildDemoInitialState(): MemoryDatabaseState {
   const tutorsCopy: Tutor[] = JSON.parse(JSON.stringify(mockTutors));
   tutorsCopy[0].avatar = 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80';
 

@@ -22,11 +22,11 @@ interface CourseCatalogProps {
 export function CourseCatalog({
   courses,
   onCompleteEnrollment,
-  enrolledCourseTitles = ['Toán 12 - Chinh Phục Điểm 9+ THPT Quốc Gia & ĐGNL'],
-  currentStudentName = 'Nguyễn Minh Quân',
-  currentStudentPhone = '0909 112 233',
-  currentStudentEmail = 'quan.nguyen@educonnect.vn',
-  currentGrade = 'Lớp 12',
+  enrolledCourseTitles = [],
+  currentStudentName = '',
+  currentStudentPhone = '',
+  currentStudentEmail = '',
+  currentGrade = '',
   registrations = [],
   onUpdateRegistration,
 }: CourseCatalogProps) {

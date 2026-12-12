@@ -503,7 +503,9 @@ describe('Google Drive Apps Script Bridge & Local Persistence', () => {
     const addr = server.address();
     const mockUrl = `http://127.0.0.1:${addr.port}/exec`;
 
+    const prevSeedDemo = process.env.SEED_DEMO_DATA;
     try {
+      process.env.SEED_DEMO_DATA = 'true';
       process.env.LOCAL_DB_PATH = localDbFile;
       process.env.GDRIVE_APPS_SCRIPT_URL = mockUrl;
       process.env.GDRIVE_SYNC_SECRET = secret;
@@ -585,8 +587,91 @@ describe('Google Drive Apps Script Bridge & Local Persistence', () => {
       else process.env.GDRIVE_SYNC_SECRET = prevBridgeSecret;
       if (prevDisableDrive === undefined) delete process.env.DISABLE_DRIVE_SYNC;
       else process.env.DISABLE_DRIVE_SYNC = prevDisableDrive;
+      if (prevSeedDemo === undefined) delete process.env.SEED_DEMO_DATA;
+      else process.env.SEED_DEMO_DATA = prevSeedDemo;
       await new Promise((resolve) => server.close(resolve));
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Production Clean Mode Initialization', () => {
+  it('initializes with 1 super_admin, RBAC permissions, 1 online room, and 0 demo records when SEED_DEMO_DATA is unset', () => {
+    const prevSeed = process.env.SEED_DEMO_DATA;
+    const prevEmail = process.env.ADMIN_EMAIL;
+    const prevHash = process.env.ADMIN_PASSWORD_HASH;
+    const prevPass = process.env.ADMIN_PASSWORD;
+
+    try {
+      delete process.env.SEED_DEMO_DATA;
+      delete process.env.ADMIN_EMAIL;
+      delete process.env.ADMIN_PASSWORD_HASH;
+      delete process.env.ADMIN_PASSWORD;
+
+      const mem = resetMemoryStore();
+      assert.equal(mem.users.length, 1);
+      assert.equal(mem.users[0].id, 'adm-1');
+      assert.equal(mem.users[0].email, 'admin@taskeduca.id.vn');
+      assert.equal(mem.users[0].adminRole, 'super_admin');
+      assert.equal(mem.users[0].passwordHash, '');
+      assert.equal(verifyPassword('admin123', mem.users[0].passwordHash), false);
+      assert.equal(mem.users.some((u) => u.email.endsWith('@educonnect.vn')), false);
+
+      assert.equal(mem.students.length, 0);
+      assert.equal(mem.tutors.length, 0);
+      assert.equal(mem.courses.length, 0);
+      assert.equal(mem.registrations.length, 0);
+      assert.equal(mem.events.length, 0);
+      assert.equal(mem.attendance.length, 0);
+      assert.equal(mem.invoices.length, 0);
+      assert.equal(mem.homework.length, 0);
+      assert.equal(mem.homeworkSubmissions.length, 0);
+      assert.equal(mem.quizzes.length, 0);
+      assert.equal(mem.quizSubmissions.length, 0);
+      assert.equal(mem.leads.length, 0);
+      assert.equal(mem.notifications.length, 0);
+      assert.equal(mem.resources.length, 0);
+      assert.equal(mem.conversations.length, 0);
+      assert.equal(mem.chatMessages.length, 0);
+
+      assert.ok(mem.permissions.length > 0);
+      assert.equal(mem.classrooms.length, 1);
+      assert.equal(mem.classrooms[0].id, 'room-online-1');
+    } finally {
+      if (prevSeed === undefined) delete process.env.SEED_DEMO_DATA;
+      else process.env.SEED_DEMO_DATA = prevSeed;
+      if (prevEmail === undefined) delete process.env.ADMIN_EMAIL;
+      else process.env.ADMIN_EMAIL = prevEmail;
+      if (prevHash === undefined) delete process.env.ADMIN_PASSWORD_HASH;
+      else process.env.ADMIN_PASSWORD_HASH = prevHash;
+      if (prevPass === undefined) delete process.env.ADMIN_PASSWORD;
+      else process.env.ADMIN_PASSWORD = prevPass;
+      resetMemoryStore();
+    }
+  });
+
+  it('accepts ADMIN_PASSWORD_HASH in Production Clean Mode and rejects default demo password', () => {
+    const prevSeed = process.env.SEED_DEMO_DATA;
+    const prevEmail = process.env.ADMIN_EMAIL;
+    const prevHash = process.env.ADMIN_PASSWORD_HASH;
+
+    try {
+      delete process.env.SEED_DEMO_DATA;
+      process.env.ADMIN_EMAIL = 'admin@taskeduca.id.vn';
+      process.env.ADMIN_PASSWORD_HASH = hashPassword('StrongProd#2026!');
+
+      const mem = resetMemoryStore();
+      assert.equal(mem.users.length, 1);
+      assert.equal(verifyPassword('StrongProd#2026!', mem.users[0].passwordHash), true);
+      assert.equal(verifyPassword('admin123', mem.users[0].passwordHash), false);
+    } finally {
+      if (prevSeed === undefined) delete process.env.SEED_DEMO_DATA;
+      else process.env.SEED_DEMO_DATA = prevSeed;
+      if (prevEmail === undefined) delete process.env.ADMIN_EMAIL;
+      else process.env.ADMIN_EMAIL = prevEmail;
+      if (prevHash === undefined) delete process.env.ADMIN_PASSWORD_HASH;
+      else process.env.ADMIN_PASSWORD_HASH = prevHash;
+      resetMemoryStore();
     }
   });
 });

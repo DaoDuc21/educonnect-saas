@@ -17,7 +17,6 @@ export function PublicNavbar({ onOpenLogin }: PublicNavbarProps) {
     { href: '#ecosystem', label: 'Hệ sinh thái' },
     { href: '#tuition-calculator', label: 'Dự toán học phí' },
     { href: '#tutors', label: 'Đội ngũ giảng viên' },
-    { href: '#reviews', label: 'Thành tích học viên' },
   ];
 
   return (

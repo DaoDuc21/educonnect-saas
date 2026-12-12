@@ -159,7 +159,7 @@ export class OperationsRepository {
   public static async createInvoice(input: Partial<TuitionInvoice>): Promise<TuitionInvoice> {
     const inv: TuitionInvoice = {
       id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      studentId: input.studentId || 'stu-1',
+      studentId: input.studentId || '',
       studentName: input.studentName || 'Học viên',
       courseName: input.courseName || 'Khóa học',
       amount: Math.max(0, Number(input.amount ?? 0)),
@@ -265,7 +265,7 @@ export class OperationsRepository {
   public static async createRegistration(input: Partial<CourseRegistration>): Promise<CourseRegistration> {
     const reg: CourseRegistration = {
       id: input.id || `reg-${Date.now()}`,
-      courseId: input.courseId || 'course-1',
+      courseId: input.courseId || '',
       courseTitle: input.courseTitle || 'Khóa học',
       subject: input.subject || 'math',
       tutorName: input.tutorName || 'Giảng viên',
@@ -330,7 +330,7 @@ export class OperationsRepository {
       updated.centerStatus = 'approved';
       updated.approvedAt = formatVietnamDateTime(new Date());
       updated.approvedBy = `${actor.name} (${actor.title})`;
-      updated.assignedRoom = options?.assignedRoom || 'Phòng A101 (Offline)';
+      updated.assignedRoom = options?.assignedRoom || 'Phòng Học Trực Tuyến (Google Meet)';
       updated.currentStep = 4;
     } else if (action === 'reject') {
       updated.centerStatus = 'rejected';
@@ -339,7 +339,7 @@ export class OperationsRepository {
       updated.paymentStatus = 'verifying';
       // Create verifying invoice so accountant/super_admin can reconcile
       await this.createInvoice({
-        studentId: updated.studentId || 'stu-1',
+        studentId: updated.studentId || '',
         studentName: updated.studentName,
         courseName: updated.courseTitle,
         amount: updated.price,
@@ -361,7 +361,7 @@ export class OperationsRepository {
       const classrooms = await ScheduleRepository.listClassrooms();
       const tutors = await UsersRepository.listTutors();
       const matchedTutor = tutors.find((t) => t.name === updated.tutorName) || tutors[0];
-      const tutorId = matchedTutor?.id || 'tut-1';
+      const tutorId = matchedTutor?.id || '';
 
       const scheduleStr = `${updated.selectedSchedule} ${updated.scheduleDescription}`.toLowerCase();
       const days: number[] = [];
@@ -390,7 +390,7 @@ export class OperationsRepository {
         const eduDay = jsDay === 0 ? 7 : jsDay;
         if (studyDays.includes(eduDay)) {
           const dateStr = getVietnamDateISO(scan);
-          let room = updated.assignedRoom || 'Phòng A101 (Offline)';
+          let room = updated.assignedRoom || classrooms[0]?.name || 'Phòng Học Trực Tuyến (Google Meet)';
           const check = validateSmartScheduleConflict(
             {
               dayOfWeek: eduDay,
@@ -406,7 +406,8 @@ export class OperationsRepository {
           );
           if (!check.hasConflict || check.type === 'room') {
             if (check.type === 'room') {
-              room = 'Phòng Online Meet (Google Meet Pro)';
+              const onlineRoom = classrooms.find((c) => c.type === 'online');
+              room = onlineRoom?.name || 'Phòng Học Trực Tuyến (Google Meet)';
             }
             createdCount++;
             const createdEv = await ScheduleRepository.create({
@@ -486,8 +487,8 @@ export class OperationsRepository {
       parentPhone: (input.parentPhone || '').trim(),
       studentEmail: (input.studentEmail || '').trim().toLowerCase(),
       desiredCourse: input.desiredCourse || '',
-      consultantId: input.consultantId || 'adm-4',
-      consultantName: input.consultantName || 'Đỗ Minh Đức',
+      consultantId: input.consultantId || '',
+      consultantName: input.consultantName || 'Ban Tuyển Sinh',
       status: 'consulting',
       notes: input.notes || '',
       createdAt: formatVietnamDateTime(new Date()),

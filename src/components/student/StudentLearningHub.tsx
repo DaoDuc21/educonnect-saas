@@ -41,9 +41,9 @@ interface StudentLearningHubProps {
 
 const MOTIVATIONAL_QUOTES = [
   { text: 'Kỷ luật hôm nay là thành công rực rỡ ngày mai!', author: 'EduConnect Motivation' },
-  { text: 'Mỗi bài toán khó giải xong là một bước vững chắc tới cánh cổng Đại học mơ ước.', author: 'Thầy Trần Huy Hoàng' },
+  { text: 'Mỗi bài toán khó giải xong là một bước vững chắc tới mục tiêu đã đặt ra.', author: 'Ban Học vụ EduConnect' },
   { text: 'Học tập không phải là lấp đầy một chiếc bình, mà là thắp lên một ngọn lửa.', author: 'William Butler Yeats' },
-  { text: 'Hãy kiên trì từng ngày, điểm 9+ là phần thưởng cho những nỗ lực không ngừng nghỉ!', author: 'Cô Vũ Thu Hương' },
+  { text: 'Hãy kiên trì từng ngày, thành quả bền vững đến từ sự kỷ luật đều đặn.', author: 'Ban Học vụ EduConnect' },
 ];
 
 // Isolated component so its 1-second timer only re-renders this box, not the entire hub

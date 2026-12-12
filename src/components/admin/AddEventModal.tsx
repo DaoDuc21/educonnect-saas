@@ -21,7 +21,6 @@ import {
 } from '@/types';
 import { useToast } from '../shared/ToastNotification';
 import { validateSmartScheduleConflict } from '@/lib/scheduleValidator';
-import { mockClassrooms } from '@/data/mockData';
 import { cn, getVietnameseDayLabel, getVietnamDateISO, sanitizeExternalUrl } from '@/lib/utils';
 import { apiClient } from '@/lib/apiClient';
 
@@ -47,7 +46,7 @@ export function AddEventModal({
   onUpdateEvent,
   tutors = [],
   existingEvents = [],
-  classrooms = mockClassrooms,
+  classrooms = [],
   students = [],
   initialRoom,
   initialDateStr,
@@ -56,17 +55,17 @@ export function AddEventModal({
 }: AddEventModalProps) {
   const { showToast } = useToast();
 
-  const availableClassrooms = classrooms && classrooms.length > 0 ? classrooms : mockClassrooms;
+  const availableClassrooms = classrooms || [];
 
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState<SubjectType>('math');
   const [dateStr, setDateStr] = useState<string>(getVietnamDateISO());
   const [startTime, setStartTime] = useState('19:30');
   const [endTime, setEndTime] = useState('21:00');
-  const [tutorId, setTutorId] = useState(tutors[0]?.id || 'tut-1');
-  const [room, setRoom] = useState(availableClassrooms[0]?.name || 'Phòng A101 (Offline)');
+  const [tutorId, setTutorId] = useState(tutors[0]?.id || '');
+  const [room, setRoom] = useState(availableClassrooms[0]?.name || '');
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
-  const [onlineMeetingUrl, setOnlineMeetingUrl] = useState('https://meet.google.com/edu-math-12a');
+  const [onlineMeetingUrl, setOnlineMeetingUrl] = useState('');
   const [description, setDescription] = useState('');
   const [tutorAvailability, setTutorAvailability] = useState<TutorAvailabilitySlot[]>([]);
 
@@ -105,8 +104,8 @@ export function AddEventModal({
       const adjH = endM >= 60 ? endH + 1 : endH;
       const adjM = endM >= 60 ? endM - 60 : endM;
       setEndTime(`${String(Math.min(23, adjH)).padStart(2, '0')}:${String(adjM).padStart(2, '0')}`);
-      setTutorId(tutors[0]?.id || 'tut-1');
-      setRoom(initialRoom || availableClassrooms[0]?.name || 'Phòng A101 (Offline)');
+      setTutorId(tutors[0]?.id || '');
+      setRoom(initialRoom || availableClassrooms[0]?.name || '');
       setSelectedStudentIds(students[0] ? [students[0].id] : []);
       setOnlineMeetingUrl('');
       setDescription('');
@@ -222,10 +221,7 @@ export function AddEventModal({
 
     const dynamicTutor = tutors.find((t) => t.id === tutorId);
     const tutorName = dynamicTutor ? dynamicTutor.name : editEvent?.tutorName || 'Giảng viên';
-    const tutorAvatar =
-      dynamicTutor?.avatar ||
-      editEvent?.tutorAvatar ||
-      'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80';
+    const tutorAvatar = dynamicTutor?.avatar || editEvent?.tutorAvatar || '';
 
     const studentNames = selectedStudentIds.map(
       (id) => students.find((s) => s.id === id)?.name || id

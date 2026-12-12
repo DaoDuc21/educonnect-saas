@@ -254,7 +254,7 @@ export const StudentReportModal: React.FC<StudentReportModalProps> = ({
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
                 BAN ĐÀO TẠO & HỌC VỤ EDUCONNECT
               </span>
-              <p className="font-bold text-slate-900 text-xs mt-1">Vũ Thu Hương</p>
+              <p className="font-bold text-slate-900 text-xs mt-1">Đại diện Ban Học vụ</p>
               <span className="inline-block mt-1 text-[8px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold uppercase">
                 ✓ ĐÃ DUYỆT BÁO CÁO
               </span>

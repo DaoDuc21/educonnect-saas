@@ -23,9 +23,9 @@ export function SubmitHomeworkModal({
   homework,
   existingSubmission,
   onSubmitHomework,
-  studentId = 'stu-1',
-  studentName = 'Nguyễn Minh Quân',
-  studentAvatar = 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80',
+  studentId = '',
+  studentName = '',
+  studentAvatar = '',
 }: SubmitHomeworkModalProps) {
   const { showToast } = useToast();
 

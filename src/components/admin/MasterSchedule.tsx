@@ -47,7 +47,6 @@ import { ScheduleEvent, AdminRole, Tutor, Classroom, ScheduleConflictResult } fr
 import { cn, getSubjectColor, getVietnamDateISO, sanitizeExternalUrl } from '@/lib/utils';
 import { useToast } from '../shared/ToastNotification';
 import { validateSmartScheduleConflict } from '@/lib/scheduleValidator';
-import { mockClassrooms } from '@/data/mockData';
 
 export interface SchedulePrefill {
   room?: string;
@@ -183,7 +182,7 @@ export function MasterSchedule({
   onUpdateEvent,
   currentAdminRole = 'super_admin',
   tutors = [],
-  classrooms = mockClassrooms,
+  classrooms = [],
   onToggleRoomStatus,
 }: MasterScheduleProps) {
   const { showToast } = useToast();
@@ -191,7 +190,7 @@ export function MasterSchedule({
   const [internalRooms, setInternalRooms] = useState<Classroom[]>([]);
 
   const availableClassrooms = useMemo(() => {
-    const base = classrooms && classrooms.length > 0 ? classrooms : mockClassrooms;
+    const base = classrooms || [];
     return base.map((r) => {
       const overridden = internalRooms.find((ir) => ir.id === r.id);
       return overridden ? overridden : r;
@@ -606,21 +605,12 @@ export function MasterSchedule({
             onChange={(e) => setSelectedTutor(e.target.value)}
             className="text-xs font-semibold bg-[#F5F3EF] border border-slate-200/80 rounded-full px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-400"
           >
-            <option value="all">Tất cả Giảng viên ({tutors.length || 4})</option>
-            {tutors.length > 0 ? (
-              tutors.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))
-            ) : (
-              <>
-                <option value="tut-1">Thầy Hoàng (Toán)</option>
-                <option value="tut-2">Cô Linh (IELTS)</option>
-                <option value="tut-3">Thầy Quang (Vật lý)</option>
-                <option value="tut-4">Cô Thu (Ngữ Văn)</option>
-              </>
-            )}
+            <option value="all">Tất cả Giảng viên ({tutors.length})</option>
+            {tutors.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
           </select>
 
           {/* Filter button */}
@@ -1205,7 +1195,11 @@ export function MasterSchedule({
 
               {/* Table Rows: Rooms on Vertical Axis */}
               <div className="divide-y divide-slate-100">
-                {availableClassrooms.map((roomItem) => (
+                {availableClassrooms.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500">
+                    Chưa có phòng học nào được cấu hình trên hệ thống.
+                  </div>
+                ) : availableClassrooms.map((roomItem) => (
                   <div
                     key={roomItem.id}
                     className="grid grid-cols-[220px_repeat(7,1fr)] hover:bg-slate-50/40 transition-colors"
@@ -1468,13 +1462,13 @@ export function MasterSchedule({
               </div>
             </div>
 
-            {selectedEventModal.studentNames.length > 0 && (
+            {(selectedEventModal.studentNames || []).length > 0 && (
               <div>
                 <span className="text-xs font-semibold text-slate-700 block mb-1.5">
-                  Danh sách học sinh ({selectedEventModal.studentNames.length}):
+                  Danh sách học sinh ({(selectedEventModal.studentNames || []).length}):
                 </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {selectedEventModal.studentNames.map((name) => (
+                  {(selectedEventModal.studentNames || []).map((name) => (
                     <span key={name} className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium">
                       {name}
                     </span>

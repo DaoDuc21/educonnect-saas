@@ -525,23 +525,18 @@ export function AnalyticsDashboard({
                   );
                 })}
 
-                {/* 5 Month Slots */}
+                {/* Attendance Snapshot from Live Records */}
                 {(() => {
-                  // Dynamic Month T9 from active state + 4 baseline historical months
                   const dataMonths = [
-                    { label: 'Tháng 5', p: 88, l: 7, a: 5 },
-                    { label: 'Tháng 6', p: 89, l: 6, a: 5 },
-                    { label: 'Tháng 7', p: 91, l: 5, a: 4 },
-                    { label: 'Tháng 8', p: 86, l: 9, a: 5 },
                     {
-                      label: 'Tháng 9 (Live)',
+                      label: 'Kỳ hiện tại (Live)',
                       p: attendanceStats.onTimeRate,
                       l: attendanceStats.lateRate,
                       a: attendanceStats.absentRate,
                     },
                   ];
 
-                  const slotCenters = [104, 212, 320, 428, 536];
+                  const slotCenters = [320];
 
                   return dataMonths.map((m, idx) => {
                     const xc = slotCenters[idx];
@@ -651,9 +646,9 @@ export function AnalyticsDashboard({
                     <circle cx="100" cy="100" r="70" fill="transparent" stroke="#F1F5F9" strokeWidth="22" />
 
                     {/* Donut Arcs */}
-                    {(() => {
+                    {homeworkStats.totalSubmissions > 0 && (() => {
                       const C = 2 * Math.PI * 70; // ~439.82
-                      const total = homeworkStats.totalSubmissions || 1;
+                      const total = homeworkStats.totalSubmissions;
                       const lenGraded = (homeworkStats.graded / total) * C;
                       const lenSubmitted = (homeworkStats.submitted / total) * C;
                       const lenNotSubmitted = (homeworkStats.notSubmitted / total) * C;
@@ -977,7 +972,11 @@ export function AnalyticsDashboard({
             {/* View A: Ranked Tutor Hours */}
             {tutorViewMode === 'tutor' && (
               <div className="mt-5 space-y-3.5">
-                {(() => {
+                {tutors.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-6">
+                    Chưa có dữ liệu giảng viên trên hệ thống.
+                  </p>
+                ) : (() => {
                   const sorted = [...tutors].sort(
                     (a, b) => (b.completedHoursThisMonth || 0) - (a.completedHoursThisMonth || 0)
                   );

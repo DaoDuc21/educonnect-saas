@@ -100,6 +100,16 @@ sequenceDiagram
 - `GDRIVE_SYNC_SECRET=<64-hex-ngau-nhien>` (trùng với `BRIDGE_SECRET` trong Script Properties của Apps Script)
 - `GDRIVE_SYNC_DEBOUNCE_MS=3000`
 - `SESSION_SECRET=<64-hex-ngau-nhien>`
+- `SEED_DEMO_DATA=false` *(bắt buộc `false` ở bản chính thức; chỉ đặt `true` khi chạy bộ kiểm thử tự động/CI)*
+- `ADMIN_EMAIL=admin@taskeduca.id.vn`
+- `ADMIN_NAME=Quản Trị Viên EduConnect`
+- `ADMIN_PASSWORD_HASH=<scrypt-hash-cua-mat-khau-quan-tri>` *(tạo bằng `hashPassword()`, tuyệt đối không lưu mật khẩu thật vào mã nguồn)*
+
+### 4.5. Chế Độ Vận Hành Chính Thức (`Production Clean Mode`)
+- Khi `SEED_DEMO_DATA !== 'true'` (mặc định production), `buildInitialState()` không nạp bất kỳ tài khoản hay dữ liệu thử nghiệm nào (`@educonnect.vn`, `mockData`, `mockQuizzes`, v.v.):
+  - Tạo duy nhất **1 tài khoản Super Admin** (`adminRole: 'super_admin'`) từ `ADMIN_EMAIL` / `ADMIN_NAME` / `ADMIN_PASSWORD_HASH` (nếu thiếu hash/password thì khóa đăng nhập thay vì fallback mật khẩu mặc định).
+  - Giữ lại **Ma trận phân quyền RBAC** (`mockPermissionsMatrix`) và **1 phòng học Online mặc định** (`room-online-1`).
+  - Toàn bộ 17 mảng dữ liệu nghiệp vụ còn lại (`students`, `tutors`, `courses`, `events`, `invoices`, `homework`, `quizzes`, `leads`, `conversations`, `chatMessages`...) đều khởi tạo rỗng `[]`.
 
 ### 4.4. Các Điểm Nóng Kỹ Thuật Đã Xử Lý
 1. **302 Redirect của Google Apps Script:** `fetch` chuẩn tự đổi `POST -> GET` nhưng cần dùng `redirect: 'manual'` 2 bước để phát hiện sớm redirect sang `accounts.google.com` (khi chưa đặt *Who has access: Anyone*), kiểm tra hostname đích an toàn, và parse lỗi HTML rõ ràng.

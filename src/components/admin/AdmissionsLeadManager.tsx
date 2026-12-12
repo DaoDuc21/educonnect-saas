@@ -428,7 +428,7 @@ export const AdmissionsLeadManager: React.FC<AdmissionsLeadManagerProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="Ví dụ: Hoàng Minh Châu"
+                  placeholder="Ví dụ: Nguyễn Văn A"
                   value={studentName}
                   onChange={(e) => setStudentName(e.target.value)}
                   className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"

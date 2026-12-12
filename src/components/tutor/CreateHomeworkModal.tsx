@@ -20,9 +20,9 @@ export function CreateHomeworkModal({
   isOpen,
   onClose,
   events,
-  tutorId = 'tut-1',
-  tutorName = 'Thầy Trần Huy Hoàng',
-  tutorAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+  tutorId = '',
+  tutorName = '',
+  tutorAvatar = '',
   onCreateHomework,
   defaultSessionId,
 }: CreateHomeworkModalProps) {

@@ -23,7 +23,6 @@ import {
 import { PublicNavbar } from './PublicNavbar';
 import { PublicFooter } from './PublicFooter';
 import { formatVND, removeVietnameseTones } from '@/lib/utils';
-import { mockTutors, mockCoursesCatalog } from '@/data/mockData';
 import { Course, Tutor, AdmissionsLead, CourseRegistration } from '@/types';
 import { useToast } from '@/components/shared/ToastNotification';
 import { CourseEnrollmentModal } from '@/components/student/CourseEnrollmentModal';
@@ -60,28 +59,18 @@ const STANDARD_GRADE_OPTIONS = [
   'Đại học / Người đi làm',
 ];
 
-const STANDARD_COURSE_OPTIONS = [
-  'IELTS Academic Master 7.0+ Toàn Diện (4 Kỹ Năng)',
-  'Toán Học Tuyển Sinh 10 Chuyên (KHTN, Sư Phạm, Ams)',
-  'Toán 12 - Chinh Phục Điểm 9+ THPT Quốc Gia & ĐGNL',
-  'Vật Lý 11 - 12 Cốt Lõi & Luyện Đề Đánh Giá Năng Lực',
-  'Ngữ Văn 9 - Bí Quyết Viết Nghị Luận Điểm 9 Vào 10',
-  'Toán Tiểu Học (Lớp 1 - 5) - Phát Triển Tư Duy Nền Tảng',
-  'Tiếng Anh Tiểu Học (Lớp 1 - 5) - Chuẩn Cambridge',
-  'Gia Sư Kèm Riêng 1:1 Cá Nhân Hóa (Toán - Lý - Anh)',
-];
-
-const HERO_SCHEDULE_PREVIEW = [
-  { time: '18:00 – 19:30', title: 'Toán 12 · Chuyên đề Tích phân & Ứng dụng', tutor: 'Thầy Trần Huy Hoàng', mode: 'Micro 5 HS', active: true },
-  { time: '19:45 – 21:15', title: 'IELTS Writing Task 2 · Chấm chữa trực tiếp', tutor: 'Cô Nguyễn Thùy Linh', mode: 'Solo 1:1', active: false },
-  { time: 'Thứ 7 · 08:30', title: 'Thi thử định kỳ & gửi báo cáo phụ huynh', tutor: 'Phòng Học vụ', mode: 'Định kỳ', active: false },
+const DEFAULT_CONSULTATION_GOALS = [
+  'Tư vấn lộ trình học cá nhân hóa',
+  'Luyện thi chứng chỉ & Ngoại ngữ',
+  'Bồi dưỡng kiến thức phổ thông (Toán - Lý - Văn)',
+  'Gia sư kèm riêng 1:1 theo mục tiêu',
 ];
 
 export function PublicLandingPage({
   onOpenLogin,
   onRegisterLead,
-  courses = mockCoursesCatalog,
-  tutors = mockTutors,
+  courses = [],
+  tutors = [],
   onCompleteEnrollment,
 }: PublicLandingPageProps) {
   const { showToast } = useToast();
@@ -104,7 +93,7 @@ export function PublicLandingPage({
   const [leadPhone, setLeadPhone] = useState('');
   const [leadEmail, setLeadEmail] = useState('');
   const [leadGrade, setLeadGrade] = useState('Lớp 10');
-  const [leadCourse, setLeadCourse] = useState('IELTS Academic Master 7.0+ Toàn Diện (4 Kỹ Năng)');
+  const [leadCourse, setLeadCourse] = useState(DEFAULT_CONSULTATION_GOALS[0]);
   const [leadNotes, setLeadNotes] = useState('');
   const [isSubmittedSuccess, setIsSubmittedSuccess] = useState(false);
   const [registrationCode, setRegistrationCode] = useState('');
@@ -174,8 +163,8 @@ export function PublicLandingPage({
           leadEmail.trim() ||
           `${removeVietnameseTones(leadStudentName).toLowerCase().replace(/[^a-z0-9]/g, '')}@gmail.com`,
         desiredCourse: leadCourse,
-        consultantId: 'adm-marketing',
-        consultantName: 'Đỗ Minh Đức (Tuyển Sinh Online)',
+        consultantId: 'unassigned',
+        consultantName: 'Ban Tuyển Sinh',
         notes: `${leadNotes ? leadNotes + ' | ' : ''}Mã tư vấn: ${genCode}`,
       });
     }
@@ -208,7 +197,11 @@ export function PublicLandingPage({
     }
   };
 
-  const courseList = courses && courses.length > 0 ? courses : mockCoursesCatalog;
+  const courseList = courses || [];
+  const consultationCourseOptions = useMemo(() => {
+    const dynamicTitles = courseList.map((c) => c.title).filter(Boolean);
+    return dynamicTitles.length > 0 ? dynamicTitles : DEFAULT_CONSULTATION_GOALS;
+  }, [courseList]);
 
   const filteredCourses = useMemo(() => {
     let result = courseList.filter((course) => {
@@ -333,7 +326,11 @@ export function PublicLandingPage({
                 href="#courses"
                 className="text-xs font-semibold text-[#DC2626] hover:text-[#B91C1C] inline-flex items-center gap-1 transition-colors"
               >
-                <span>Xem toàn bộ {courseList.length} khóa học</span>
+                <span>
+                  {courseList.length > 0
+                    ? `Xem toàn bộ ${courseList.length} khóa học`
+                    : 'Khám phá chương trình đào tạo'}
+                </span>
                 <ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />
               </a>
             </div>
@@ -450,31 +447,53 @@ export function PublicLandingPage({
 
             <div className="bg-[#F8FAFC] rounded-xl border border-[#E2E8F0] overflow-hidden">
               <div className="px-4 py-2.5 border-b border-[#E2E8F0] flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#0F172A]">Lịch học trong tuần</span>
-                <span className="font-mono tabular text-[11px] text-[#64748B]">3 ca tiêu biểu</span>
+                <span className="font-semibold text-[#0F172A]">Quy trình điều phối lịch học thông minh</span>
+                <span className="font-mono tabular text-[11px] text-[#64748B]">Tự động 3 lớp</span>
               </div>
               <div className="divide-y divide-[#E2E8F0]">
-                {HERO_SCHEDULE_PREVIEW.map((slot) => (
+                {[
+                  {
+                    step: 'Bước 01',
+                    title: 'Kiểm tra lịch rảnh & chống trùng ca giảng viên',
+                    desc: 'Đối chiếu tức thì lịch dạy và khung giờ đăng ký trước khi xếp lớp',
+                    mode: 'Real-time',
+                    active: true,
+                  },
+                  {
+                    step: 'Bước 02',
+                    title: 'Gán phòng học vật lý hoặc phòng Google Meet cố định',
+                    desc: 'Tự động cảnh báo sức chứa phòng và tránh trùng phòng học',
+                    mode: 'Online / Offline',
+                    active: false,
+                  },
+                  {
+                    step: 'Bước 03',
+                    title: 'Đồng bộ thời khóa biểu & nhắc lịch đến phụ huynh',
+                    desc: 'Cập nhật ngay lên cổng học viên khi có thay đổi giờ học',
+                    mode: 'Đồng bộ 24/7',
+                    active: false,
+                  },
+                ].map((item) => (
                   <div
-                    key={slot.title}
+                    key={item.step}
                     className="px-4 py-3 flex items-center justify-between gap-4 text-xs bg-white/70"
                   >
                     <div className="flex items-start gap-3 min-w-0">
                       <span
                         className={`w-1 self-stretch rounded-full shrink-0 ${
-                          slot.active ? 'bg-[#DC2626]' : 'bg-[#CBD5E1]'
+                          item.active ? 'bg-[#DC2626]' : 'bg-[#CBD5E1]'
                         }`}
                       />
                       <div className="min-w-0">
-                        <p className="font-semibold text-[#0F172A] truncate">{slot.title}</p>
-                        <p className="text-[11px] text-[#64748B] mt-0.5 truncate">{slot.tutor}</p>
+                        <p className="font-semibold text-[#0F172A] truncate">{item.title}</p>
+                        <p className="text-[11px] text-[#64748B] mt-0.5 truncate">{item.desc}</p>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
                       <span className="font-mono tabular text-[11px] font-medium text-[#0F172A] block">
-                        {slot.time}
+                        {item.step}
                       </span>
-                      <span className="text-[11px] text-[#64748B]">{slot.mode}</span>
+                      <span className="text-[11px] text-[#64748B]">{item.mode}</span>
                     </div>
                   </div>
                 ))}
@@ -533,13 +552,13 @@ export function PublicLandingPage({
 
             <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#0F172A]">IELTS Writing Task 2 · Tuần 06</span>
-                <span className="font-mono tabular font-bold text-[#DC2626] bg-[#FFF1F2] px-2 py-0.5 rounded">
-                  7.5 / 9.0
+                <span className="font-semibold text-[#0F172A]">Bộ 4 tiêu chí chấm điểm minh bạch</span>
+                <span className="font-mono tabular font-semibold text-[#DC2626] bg-[#FFF1F2] px-2 py-0.5 rounded">
+                  Phản hồi ≤ 24h
                 </span>
               </div>
               <p className="text-xs text-[#475569] leading-relaxed">
-                &ldquo;Lập luận Task Response mạch lạc, cần bổ sung collocation học thuật ở đoạn thân bài 2.&rdquo;
+                Đánh giá chi tiết theo năng lực hiểu bài, độ chính xác phương pháp, kỹ năng trình bày và mức độ cải thiện qua từng chuyên đề.
               </p>
             </div>
           </div>
@@ -597,6 +616,25 @@ export function PublicLandingPage({
             </span>
           </div>
 
+          {courseList.length === 0 ? (
+            <div className="bg-white/95 rounded-2xl p-10 sm:p-12 text-center border border-[#E2E8F0] shadow-soft space-y-3">
+              <BookOpen className="w-8 h-8 text-[#DC2626] mx-auto" strokeWidth={1.5} />
+              <h3 className="font-bold text-base text-[#0F172A]">
+                Danh sách khóa học chính thức đang được cập nhật
+              </h3>
+              <p className="text-xs text-[#64748B] max-w-md mx-auto leading-relaxed">
+                Quản trị viên sẽ sớm công bố các khóa học mới mở đăng ký. Phụ huynh và học sinh có thể gửi yêu cầu tư vấn lộ trình riêng ngay bên dưới.
+              </p>
+              <a
+                href="#register"
+                className="h-9 px-4 rounded-xl btn-accent text-xs font-semibold inline-flex items-center gap-1.5 mt-2"
+              >
+                <span>Đăng ký tư vấn lộ trình</span>
+                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </a>
+            </div>
+          ) : (
+            <>
           {/* Category Tabs */}
           <div className="flex flex-wrap items-center gap-2">
             {[
@@ -786,7 +824,7 @@ export function PublicLandingPage({
                     )}
 
                     <ul className="space-y-1.5">
-                      {course.features.slice(0, 3).map((feature, idx) => (
+                      {(course.features || []).slice(0, 3).map((feature, idx) => (
                         <li key={idx} className="flex items-start gap-2 text-xs text-[#475569]">
                           <Check className="w-3.5 h-3.5 text-[#DC2626] shrink-0 mt-0.5" strokeWidth={2} />
                           <span className="line-clamp-1">{feature}</span>
@@ -845,6 +883,8 @@ export function PublicLandingPage({
               </article>
             ))}
           </div>
+            </>
+          )}
         </div>
       </section>
 
@@ -868,151 +908,87 @@ export function PublicLandingPage({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            {(tutors && tutors.length > 0 ? tutors : mockTutors).map((tutor) => (
-              <div
-                key={tutor.id}
-                className="bg-[#F8FAFC] rounded-2xl p-5 border border-[#E2E8F0] hover:border-[#CBD5E1] hover:bg-white hover:shadow-card-hover transition-all flex flex-col justify-between space-y-5"
-              >
-                <div className="space-y-4">
-                  <div className="flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={tutor.avatar}
-                      alt={tutor.name}
-                      className="w-12 h-12 rounded-xl object-cover border border-[#E2E8F0] shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <h3 className="font-bold text-sm text-[#0F172A] truncate">{tutor.name}</h3>
-                      <p className="text-xs font-medium text-[#DC2626] truncate">{tutor.subject}</p>
-                      <p className="text-[11px] font-mono tabular text-[#64748B] mt-0.5">
-                        {tutor.rating}/5.0 · {tutor.experienceYears || 7} năm KN
-                      </p>
-                    </div>
-                  </div>
-
-                  {tutor.quote && (
-                    <p className="text-xs text-[#475569] bg-white p-3.5 rounded-xl border border-[#E2E8F0] leading-relaxed">
-                      &ldquo;{tutor.quote}&rdquo;
-                    </p>
-                  )}
-
-                  {tutor.achievements && (
-                    <ul className="space-y-1.5">
-                      {tutor.achievements.slice(0, 2).map((ach, idx) => (
-                        <li key={idx} className="flex items-start gap-2 text-xs text-[#475569]">
-                          <Check className="w-3.5 h-3.5 text-[#DC2626] shrink-0 mt-0.5" strokeWidth={2} />
-                          <span className="line-clamp-2">{ach}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <a
-                  href="#register"
-                  onClick={() => {
-                    setLeadCourse(`Học cùng ${tutor.name} (${tutor.subject})`);
-                    setLeadNotes(`Muốn xếp lịch học cùng ${tutor.name}`);
-                  }}
-                  className="w-full h-9 rounded-xl btn-secondary text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+          {tutors.length === 0 ? (
+            <div className="bg-white/95 rounded-2xl p-10 text-center border border-[#E2E8F0] shadow-soft space-y-2.5">
+              <Users className="w-8 h-8 text-[#EA580C] mx-auto" strokeWidth={1.5} />
+              <h3 className="font-bold text-base text-[#0F172A]">
+                Hồ sơ đội ngũ giảng viên đang được cập nhật
+              </h3>
+              <p className="text-xs text-[#64748B] max-w-md mx-auto leading-relaxed">
+                Thông tin chuyên môn và lịch giảng dạy của từng giảng viên sẽ hiển thị trực tiếp tại đây ngay khi Phòng Học vụ phê duyệt.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+              {tutors.map((tutor) => (
+                <div
+                  key={tutor.id}
+                  className="bg-[#F8FAFC] rounded-2xl p-5 border border-[#E2E8F0] hover:border-[#CBD5E1] hover:bg-white hover:shadow-card-hover transition-all flex flex-col justify-between space-y-5"
                 >
-                  <span>Đăng ký học cùng giảng viên</span>
-                  <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
-                </a>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ============================================================ */}
-      {/* 6. HALL OF FAME & STUDENT OUTCOMES                           */}
-      {/* ============================================================ */}
-      <section id="reviews" className="py-20 relative z-10">
-        <div className="max-w-7xl mx-auto px-6 space-y-10 relative z-10">
-          <div className="max-w-2xl space-y-2">
-            <span className="text-xs font-semibold text-[#DC2626]">Bảng vàng kết quả</span>
-            <h2 className="text-2xl sm:text-[34px] font-bold text-[#0F172A] tracking-[-0.02em] leading-[1.15]">
-              Kết quả thực tế và đánh giá từ học viên
-            </h2>
-            <p className="text-sm text-[#475569] leading-relaxed">
-              Các mốc điểm tiêu biểu đạt được sau khi hoàn thành lộ trình luyện thi cá nhân hóa tại EduConnect.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            {[
-              {
-                name: 'Hoàng Minh Châu',
-                school: 'Lớp 11 Chuyên Ngoại Ngữ',
-                avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-                score: '8.0 IELTS',
-                detail: 'Listening 8.5 · Reading 9.0',
-                quote: 'Cô Linh sửa bài Writing rất kỹ, chỉ rõ từng lỗi diễn đạt chưa tự nhiên. Sau 3 tháng mình nâng điểm từ 6.5 lên 8.0.',
-              },
-              {
-                name: 'Trần Gia Bảo',
-                school: 'Học sinh Chuyên KHTN',
-                avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&auto=format&fit=crop&q=80',
-                score: '9.75 Toán',
-                detail: 'Kỳ thi tuyển sinh vào lớp 10',
-                quote: 'Thầy Hoàng hướng dẫn cách phân tích hình học và bất đẳng thức mạch lạc, giúp mình xử lý bài phân loại chắc chắn hơn.',
-              },
-              {
-                name: 'Đỗ Thùy Trang',
-                school: 'Tân sinh viên ĐH Ngoại Thương',
-                avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80',
-                score: '28.8 điểm',
-                detail: 'Khối D01 · Toán 9.6 · Anh 9.8',
-                quote: 'Ngân hàng đề thi bám sát cấu trúc giúp mình quen nhịp phòng thi và kiểm soát thời gian làm bài ổn định.',
-              },
-              {
-                name: 'Lê Hoàng Nam',
-                school: 'Lớp 12 Chuyên Lê Hồng Phong',
-                avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
-                score: '9.5 Vật lý',
-                detail: '980/1200 điểm ĐGNL',
-                quote: 'Cách giảng trực quan về điện xoay chiều và sóng cơ giúp mình nắm chắc bản chất thay vì học thuộc công thức.',
-              },
-            ].map((item) => (
-              <div
-                key={item.name}
-                className="bg-white rounded-2xl p-5 border border-[#E2E8F0] shadow-soft flex flex-col justify-between space-y-4"
-              >
-                <div className="space-y-4">
-                  <div className="flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={item.avatar}
-                      alt={item.name}
-                      className="w-10 h-10 rounded-full object-cover border border-[#E2E8F0]"
-                    />
-                    <div className="min-w-0">
-                      <h3 className="font-bold text-sm text-[#0F172A] truncate">{item.name}</h3>
-                      <span className="text-xs text-[#64748B] block truncate">{item.school}</span>
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-3">
+                      {tutor.avatar ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={tutor.avatar}
+                          alt={tutor.name}
+                          className="w-12 h-12 rounded-xl object-cover border border-[#E2E8F0] shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-[#FFF1F2] text-[#DC2626] border border-[#FECDD3] flex items-center justify-center font-bold text-base shrink-0">
+                          {tutor.name.trim().charAt(0).toUpperCase() || 'G'}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-sm text-[#0F172A] truncate">{tutor.name}</h3>
+                        <p className="text-xs font-medium text-[#DC2626] truncate">{tutor.subject}</p>
+                        <p className="text-[11px] font-mono tabular text-[#64748B] mt-0.5">
+                          {tutor.rating}/5.0
+                          {tutor.experienceYears && tutor.experienceYears > 0
+                            ? ` · ${tutor.experienceYears} năm KN`
+                            : ''}
+                        </p>
+                      </div>
                     </div>
+
+                    {tutor.quote && (
+                      <p className="text-xs text-[#475569] bg-white p-3.5 rounded-xl border border-[#E2E8F0] leading-relaxed">
+                        &ldquo;{tutor.quote}&rdquo;
+                      </p>
+                    )}
+
+                    {tutor.achievements && (
+                      <ul className="space-y-1.5">
+                        {tutor.achievements.slice(0, 2).map((ach, idx) => (
+                          <li key={idx} className="flex items-start gap-2 text-xs text-[#475569]">
+                            <Check className="w-3.5 h-3.5 text-[#DC2626] shrink-0 mt-0.5" strokeWidth={2} />
+                            <span className="line-clamp-2">{ach}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
 
-                  <div className="p-3.5 bg-[#F8FAFC] rounded-xl border border-[#E2E8F0] border-l-[3px] border-l-[#DC2626]">
-                    <span className="text-xl font-bold font-mono tabular text-[#0F172A] block leading-tight">
-                      {item.score}
-                    </span>
-                    <span className="text-[11px] font-medium text-[#475569] block mt-0.5">{item.detail}</span>
-                  </div>
-
-                  <p className="text-xs text-[#475569] leading-relaxed">
-                    &ldquo;{item.quote}&rdquo;
-                  </p>
+                  <a
+                    href="#register"
+                    onClick={() => {
+                      setLeadCourse(`Học cùng ${tutor.name} (${tutor.subject})`);
+                      setLeadNotes(`Muốn xếp lịch học cùng ${tutor.name}`);
+                    }}
+                    className="w-full h-9 rounded-xl btn-secondary text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <span>Đăng ký học cùng giảng viên</span>
+                    <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  </a>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
       {/* ============================================================ */}
-      {/* 7. BOTTOM 2-COLUMN CONSULTATION & PLACEMENT TEST FORM        */}
+      {/* 6. BOTTOM 2-COLUMN CONSULTATION & PLACEMENT TEST FORM        */}
       {/* ============================================================ */}
       <section id="register" className="py-20 relative z-10">
         <div className="max-w-7xl mx-auto px-6">
@@ -1124,7 +1100,7 @@ export function PublicLandingPage({
                           id="leadStudentName"
                           type="text"
                           required
-                          placeholder="Hoàng Minh Châu"
+                          placeholder="Nguyễn Văn A"
                           value={leadStudentName}
                           onChange={(e) => setLeadStudentName(e.target.value)}
                           className="w-full h-10 px-3.5 text-[13px] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DC2626]/20 focus:border-[#DC2626] transition-colors"
@@ -1176,7 +1152,7 @@ export function PublicLandingPage({
                         <input
                           id="leadEmail"
                           type="email"
-                          placeholder="minhchau@gmail.com"
+                          placeholder="email@example.com"
                           value={leadEmail}
                           onChange={(e) => setLeadEmail(e.target.value)}
                           className="w-full h-10 px-3.5 text-[13px] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DC2626]/20 focus:border-[#DC2626] transition-colors"
@@ -1194,17 +1170,14 @@ export function PublicLandingPage({
                         onChange={(e) => setLeadCourse(e.target.value)}
                         className="w-full h-10 px-3.5 text-[13px] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DC2626]/20 focus:border-[#DC2626] transition-colors"
                       >
-                        {leadCourse && !STANDARD_COURSE_OPTIONS.includes(leadCourse) && (
+                        {leadCourse && !consultationCourseOptions.includes(leadCourse) && (
                           <option value={leadCourse}>{leadCourse}</option>
                         )}
-                        <option value="IELTS Academic Master 7.0+ Toàn Diện (4 Kỹ Năng)">Luyện thi IELTS 7.0+ (4 kỹ năng)</option>
-                        <option value="Toán Học Tuyển Sinh 10 Chuyên (KHTN, Sư Phạm, Ams)">Toán tuyển sinh lớp 10 chuyên</option>
-                        <option value="Toán 12 - Chinh Phục Điểm 9+ THPT Quốc Gia & ĐGNL">Toán 12 ôn thi THPT Quốc gia &amp; ĐGNL</option>
-                        <option value="Vật Lý 11 - 12 Cốt Lõi & Luyện Đề Đánh Giá Năng Lực">Vật lý 11 – 12 &amp; luyện đề ĐGNL</option>
-                        <option value="Ngữ Văn 9 - Bí Quyết Viết Nghị Luận Điểm 9 Vào 10">Ngữ văn 9 luyện thi vào lớp 10</option>
-                        <option value="Toán Tiểu Học (Lớp 1 - 5) - Phát Triển Tư Duy Nền Tảng">Toán Tiểu học (Lớp 1 – 5)</option>
-                        <option value="Tiếng Anh Tiểu Học (Lớp 1 - 5) - Chuẩn Cambridge">Tiếng Anh Tiểu học chuẩn Cambridge</option>
-                        <option value="Gia Sư Kèm Riêng 1:1 Cá Nhân Hóa (Toán - Lý - Anh)">Gia sư kèm riêng 1:1 theo mục tiêu</option>
+                        {consultationCourseOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
                       </select>
                     </div>
 
@@ -1297,7 +1270,7 @@ export function PublicLandingPage({
               <div>
                 <h4 className="font-semibold text-[#0F172A] text-xs mb-2">Quyền lợi học viên</h4>
                 <ul className="space-y-1.5">
-                  {selectedCourseForModal.features.map((f, i) => (
+                  {(selectedCourseForModal.features || []).map((f, i) => (
                     <li key={i} className="flex items-start gap-2">
                       <Check className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" strokeWidth={2} />
                       <span>{f}</span>

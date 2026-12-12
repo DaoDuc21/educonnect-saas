@@ -43,10 +43,10 @@ export function CourseEnrollmentModal({
   isOpen,
   onClose,
   selectedCourse,
-  currentStudentName = 'Nguyễn Minh Quân',
-  currentStudentPhone = '0909 112 233',
-  currentStudentEmail = 'quan.nguyen@educonnect.vn',
-  currentGrade = 'Lớp 12',
+  currentStudentName = '',
+  currentStudentPhone = '',
+  currentStudentEmail = '',
+  currentGrade = '',
   onCompleteEnrollment,
   activeRegistration,
   onUpdateRegistration,
@@ -60,7 +60,7 @@ export function CourseEnrollmentModal({
   const [studentPhone, setStudentPhone] = useState(currentStudentPhone);
   const [studentEmail, setStudentEmail] = useState(currentStudentEmail);
   const [grade, setGrade] = useState(currentGrade);
-  const [targetGoal, setTargetGoal] = useState('Đạt điểm 8.0+ và hoàn thành xuất sắc mục tiêu');
+  const [targetGoal, setTargetGoal] = useState('');
 
   // Form Step 2: Confirmation & schedule
   const [selectedSchedule, setSelectedSchedule] = useState(

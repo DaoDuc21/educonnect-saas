@@ -10,6 +10,7 @@ import {
   buildInitialState,
   getMemoryStore,
   replaceMemoryStoreState,
+  resolveBootstrapAdminHash,
   type MemoryDatabaseState,
   type StoredSessionRecord,
 } from '@/lib/db/memoryStore';
@@ -542,6 +543,23 @@ export async function ensureMemoryStoreHydrated(
         ctrl.hydratedSource = 'seed';
         ctrl.hydrated = true;
         await flushLocalSnapshotNow();
+      }
+
+      // Heal empty bootstrap admin hash if admin credentials were added to .env after initial boot
+      if (process.env.SEED_DEMO_DATA !== 'true') {
+        const mem = getMemoryStore();
+        const bootstrapAdmin = mem.users.find((u) => u.id === 'adm-1');
+        if (bootstrapAdmin && !bootstrapAdmin.passwordHash) {
+          const freshHash = resolveBootstrapAdminHash();
+          if (freshHash) {
+            bootstrapAdmin.passwordHash = freshHash;
+            const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+            if (envEmail) bootstrapAdmin.email = envEmail;
+            const envName = (process.env.ADMIN_NAME || '').trim();
+            if (envName) bootstrapAdmin.name = envName;
+            await flushLocalSnapshotNow();
+          }
+        }
       }
     })();
   }
