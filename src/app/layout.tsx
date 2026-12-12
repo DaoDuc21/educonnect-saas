@@ -1,17 +1,18 @@
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import { ToastProvider } from '@/components/shared/ToastNotification';
+import { AuthProvider } from '@/components/providers/AuthProvider';
 
 export const metadata: Metadata = {
-  title: 'EduConnect - Trung Tâm Gia Sư & Điều Phối Học Tập Thông Minh',
-  description: 'Hệ thống quản lý và điều phối học tập EdTech SaaS thế hệ mới chuẩn Maham Timetable & Be.run Dashboard',
+  title: 'EduConnect — Hệ thống Đào tạo & Điều phối Học tập Cá nhân hóa',
+  description: 'Nền tảng luyện thi IELTS, Toán chuyên, THPT Quốc gia và điều phối gia sư 1:1 theo lộ trình cá nhân hóa',
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
-  themeColor: '#0F172A',
+  themeColor: '#FFFFFF',
 };
 
 export default function RootLayout({
@@ -21,9 +22,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="vi">
-      <body className="bg-[#F5F3EF] min-h-screen text-[#1E1E24] antialiased">
+      <body className="min-h-screen bg-[#F8FAFC] text-[#0F172A] antialiased selection:bg-[#DC2626] selection:text-white">
         <ToastProvider>
-          {children}
+          <AuthProvider>{children}</AuthProvider>
         </ToastProvider>
       </body>
     </html>

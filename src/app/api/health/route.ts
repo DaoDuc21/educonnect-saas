@@ -8,18 +8,15 @@ export async function GET() {
   const dbHealth = await checkDatabaseHealth();
   const cacheStatus = cache.getStatus();
 
-  const isHealthy = dbHealth.connected;
-
   return NextResponse.json(
     {
-      status: isHealthy ? 'healthy' : 'degraded',
+      status: dbHealth.connected ? 'healthy' : 'fallback_memory',
       timestamp: new Date().toISOString(),
       database: {
-        engine: 'PostgreSQL 16',
+        engine: dbHealth.connected ? 'PostgreSQL 16' : 'Server In-Memory Store (Fallback)',
         connected: dbHealth.connected,
         latencyMs: dbHealth.latencyMs,
         serverTime: dbHealth.serverTime,
-        error: dbHealth.error,
       },
       cache: {
         engine: cacheStatus.isRedisConnected ? 'Redis 7' : 'In-Memory Cache (Fallback)',
@@ -27,6 +24,6 @@ export async function GET() {
         cachedKeys: cacheStatus.memoryKeysCount,
       },
     },
-    { status: isHealthy ? 200 : 503 }
+    { status: 200 }
   );
 }

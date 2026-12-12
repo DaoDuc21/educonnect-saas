@@ -7,42 +7,43 @@ services:
     container_name: educonnect-postgres
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
-      POSTGRES_DB: educonnect_db
-      POSTGRES_USER: educonnect
-      POSTGRES_PASSWORD: educonnect123
+      POSTGRES_DB: ${POSTGRES_DB:-educonnect_db}
+      POSTGRES_USER: ${POSTGRES_USER:-educonnect}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-educonnect_dev_pass}
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U educonnect -d educonnect_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-educonnect} -d ${POSTGRES_DB:-educonnect_db}"]
       interval: 5s
       timeout: 5s
       retries: 5
       start_period: 10s
 
   # -------------------------------------------------------------
-  # 2. Redis 7 - High Performance In-Memory Cache & Pub/Sub Sync
+  # 2. Redis 7 - High Performance In-Memory Cache & Session Store
   # -------------------------------------------------------------
   redis:
     image: redis:7-alpine
     container_name: educonnect-redis
     restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-redis_dev_pass}", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_dev_pass}", "ping"]
       interval: 5s
       timeout: 5s
       retries: 5
       start_period: 5s
 
   # -------------------------------------------------------------
-  # 3. Next.js App - EduConnect SaaS Web Server
+  # 3. Next.js App - EduConnect SaaS Full-Stack Server
   # -------------------------------------------------------------
   educonnect:
     build:
@@ -57,20 +58,22 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - HOSTNAME=0.0.0.0
-      - DATABASE_URL=postgresql://educonnect:educonnect123@postgres:5432/educonnect_db
-      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-educonnect}:${POSTGRES_PASSWORD:-educonnect_dev_pass}@postgres:5432/${POSTGRES_DB:-educonnect_db}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-redis_dev_pass}@redis:6379
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
-      - POSTGRES_USER=educonnect
-      - POSTGRES_PASSWORD=educonnect123
-      - POSTGRES_DB=educonnect_db
+      - POSTGRES_USER=${POSTGRES_USER:-educonnect}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-educonnect_dev_pass}
+      - POSTGRES_DB=${POSTGRES_DB:-educonnect_db}
+      - SESSION_SECRET=${SESSION_SECRET:-dev_session_secret_change_in_prod_32chars}
+      - VIETQR_WEBHOOK_SECRET=${VIETQR_WEBHOOK_SECRET:-dev_vietqr_webhook_secret}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/ || exit 1"]
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

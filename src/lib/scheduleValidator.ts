@@ -1,4 +1,4 @@
-import { ScheduleEvent, Classroom, ScheduleConflictResult, ScheduleConflictType } from '@/types';
+import type { ScheduleEvent, Classroom, ScheduleConflictResult, TutorAvailabilitySlot } from '@/types';
 
 export interface ScheduleClashResult extends ScheduleConflictResult {
   hasClash: boolean;
@@ -6,11 +6,7 @@ export interface ScheduleClashResult extends ScheduleConflictResult {
 
 /**
  * Validates whether a proposed schedule event collides with any existing events or room capacity.
- * Detects:
- * 1. Invalid time range (endTime <= startTime).
- * 2. Capacity Overflow: student count exceeds room capacity.
- * 3. Tutor Conflict: same tutor double-booked during overlapping time on the same day.
- * 4. Room Clash: same physical room double-booked during overlapping time on the same day (excluding online rooms).
+ * Optionally warns (non-blocking) if outside tutor's registered availability slots.
  */
 export function validateSmartScheduleConflict(
   newEvent: {
@@ -27,7 +23,8 @@ export function validateSmartScheduleConflict(
     roomCapacity?: number;
   },
   existingEvents: ScheduleEvent[],
-  classrooms?: Classroom[]
+  classrooms?: Classroom[],
+  tutorAvailability?: TutorAvailabilitySlot[]
 ): ScheduleClashResult {
   const parseTimeToMinutes = (timeStr: string): number => {
     if (!timeStr) return 0;
@@ -116,6 +113,9 @@ export function validateSmartScheduleConflict(
 
   // 3. Check Overlaps with Existing Events
   for (const ev of existingEvents) {
+    if (ev.status === 'cancelled') {
+      continue;
+    }
     // Skip comparing against self when updating
     if (newEvent.id && ev.id === newEvent.id) {
       continue;
@@ -167,9 +167,27 @@ export function validateSmartScheduleConflict(
     }
   }
 
+  // 4. Optional soft warning if outside tutor's registered availability
+  let warning: string | undefined;
+  if (newEvent.tutorId && tutorAvailability && tutorAvailability.length > 0) {
+    const tutorSlots = tutorAvailability.filter((s) => s.tutorId === newEvent.tutorId);
+    if (tutorSlots.length > 0) {
+      const fitsSlot = tutorSlots.some((s) => {
+        if (s.dayOfWeek !== newEvent.dayOfWeek) return false;
+        const slotStart = parseTimeToMinutes(s.startTime);
+        const slotEnd = parseTimeToMinutes(s.endTime);
+        return newStart >= slotStart && newEnd <= slotEnd;
+      });
+      if (!fitsSlot) {
+        warning = 'Khung giờ này nằm ngoài lịch rảnh đã đăng ký của gia sư.';
+      }
+    }
+  }
+
   return {
     hasConflict: false,
     hasClash: false,
+    warning,
   };
 }
 
@@ -191,7 +209,8 @@ export function validateScheduleClash(
     roomCapacity?: number;
   },
   existingEvents: ScheduleEvent[],
-  classrooms?: Classroom[]
+  classrooms?: Classroom[],
+  tutorAvailability?: TutorAvailabilitySlot[]
 ): ScheduleClashResult {
-  return validateSmartScheduleConflict(newEvent, existingEvents, classrooms);
+  return validateSmartScheduleConflict(newEvent, existingEvents, classrooms, tutorAvailability);
 }

@@ -25,58 +25,37 @@ import { StudentReportModal } from './StudentReportModal';
 interface ProgressFeedProps {
   child: Student;
   habits: HabitProgressItem[];
+  attendanceRate?: number | null;
+  avgScore?: number | null;
+  completedSessionsCount?: number;
+  totalSessionsCount?: number;
 }
 
-export function ProgressFeed({ child, habits }: ProgressFeedProps) {
+export function ProgressFeed({
+  child,
+  habits,
+  attendanceRate = null,
+  avgScore = null,
+  completedSessionsCount,
+  totalSessionsCount,
+}: ProgressFeedProps) {
   const { showToast } = useToast();
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
-  // Personalized & Multimedia enriched habits per child
-  const childHabits = useMemo(() => {
-    if (child.id === 'stu-2') {
-      return [
-        {
-          id: 'h-thu-1',
-          courseTitle: 'Toán Tư Duy Tiểu Học & Olympic',
-          tutorName: 'Thầy Trần Huy Hoàng',
-          tutorAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-          completedSessions: 8,
-          totalSessions: 12,
-          homeworkScore: 9.8,
-          attendanceStatus: 'present' as const,
-          feedback: 'Bé Thư làm bài tập trực quan rất xuất sắc, tính nhẩm phân số nhanh và giải đúng 100% bài hình học.',
-          latestDate: '24/09/2026',
-          voiceNote: 'Nhận xét phát âm & tư duy của Thầy Hoàng (0:45)',
-          homeworkPhoto: 'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?w=500&auto=format&fit=crop&q=80',
-          badgeAward: 'Ngôi Sao Toán Học Tuần',
-        },
-        {
-          id: 'h-thu-2',
-          courseTitle: 'Tiếng Anh Thiếu Nhi Giao Tiếp (Cambridge Starters)',
-          tutorName: 'Cô Vũ Thu Hương',
-          tutorAvatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
-          completedSessions: 7,
-          totalSessions: 10,
-          homeworkScore: 9.5,
-          attendanceStatus: 'present' as const,
-          feedback: 'Phát âm chuẩn ngữ điệu tự nhiên, phản xạ bài nghe xuất sắc và tự tin thuyết trình chủ đề My Family.',
-          latestDate: '23/09/2026',
-          voiceNote: 'Bản ghi âm phát âm 5 từ vựng của bé Thư (0:32)',
-          homeworkPhoto: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?w=500&auto=format&fit=crop&q=80',
-          badgeAward: 'Hiệp Sĩ Phát Âm Chuẩn',
-        },
-      ];
-    }
-
-    return habits.map((item, idx) => ({
-      ...item,
-      voiceNote: idx % 2 === 0 ? `Nhận xét bài nộp từ ${item.tutorName} (0:45)` : undefined,
-      homeworkPhoto: idx === 0 ? 'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?w=500&auto=format&fit=crop&q=80' : undefined,
-      badgeAward: idx === 0 ? 'Chiến Binh Chuyên Cần 100%' : idx === 1 ? 'Thần Tốc Hoàn Thành BTVN' : undefined,
-    }));
-  }, [child.id, habits]);
+  const childHabits = habits;
+  const totalSessionsDone =
+    completedSessionsCount ?? childHabits.reduce((sum, h) => sum + (h.completedSessions || 0), 0);
+  const totalSessionsPlan =
+    totalSessionsCount ?? childHabits.reduce((sum, h) => sum + (h.totalSessions || 0), 0);
+  const effectiveAvgScore = useMemo(() => {
+    if (typeof avgScore === 'number') return avgScore;
+    if (childHabits.length === 0) return null;
+    const scores = childHabits.map((h) => h.homeworkScore).filter((s) => typeof s === 'number');
+    if (scores.length === 0) return null;
+    return Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10;
+  }, [avgScore, childHabits]);
 
   return (
     <div className="space-y-6">
@@ -121,7 +100,9 @@ export function ProgressFeed({ child, habits }: ProgressFeedProps) {
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Đã hoàn thành 18/24 buổi học kỳ 1
+              {totalSessionsPlan > 0
+                ? `Đã ghi nhận ${totalSessionsDone}/${totalSessionsPlan} buổi học`
+                : `${child.enrolledCourses.length} khóa học đang theo dõi`}
             </p>
           </div>
 
@@ -151,14 +132,13 @@ export function ProgressFeed({ child, habits }: ProgressFeedProps) {
               Tỷ Lệ Chuyên Cần
             </span>
             <h3 className="text-3xl font-extrabold text-slate-900 mt-2">
-              98.5%
+              {attendanceRate !== null ? `${attendanceRate}%` : '—'}
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Đúng giờ 100% • Không nghỉ buổi nào
+              {attendanceRate !== null ? 'Tổng hợp từ sổ điểm danh thực tế' : 'Chưa có dữ liệu điểm danh'}
             </p>
           </div>
 
-          {/* Simulated Circular Arc Gauge from Be.run */}
           <div className="relative w-20 h-20 flex items-center justify-center">
             <svg className="w-full h-full transform -rotate-90">
               <circle
@@ -175,14 +155,14 @@ export function ProgressFeed({ child, habits }: ProgressFeedProps) {
                 r="32"
                 stroke="#F59E0B"
                 strokeWidth="6"
-                strokeDasharray="200"
-                strokeDashoffset="15"
+                strokeDasharray="201"
+                strokeDashoffset={attendanceRate !== null ? Math.round(201 * (1 - attendanceRate / 100)) : 201}
                 strokeLinecap="round"
                 fill="transparent"
               />
             </svg>
             <span className="absolute text-xs font-bold text-slate-800">
-              A+
+              {attendanceRate !== null ? (attendanceRate >= 90 ? 'A+' : attendanceRate >= 75 ? 'A' : 'B') : '—'}
             </span>
           </div>
         </div>
@@ -194,14 +174,15 @@ export function ProgressFeed({ child, habits }: ProgressFeedProps) {
               Điểm Đánh Giá & BTVN
             </span>
             <h3 className="text-3xl font-extrabold text-emerald-700 mt-2">
-              9.4 / 10
+              {effectiveAvgScore !== null ? `${effectiveAvgScore} / 10` : 'Chưa có'}
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Gia sư nhận xét: Tiếp thu rất nhạy bén
+              {effectiveAvgScore !== null ? 'Trung bình các bài đã chấm' : 'Đang chờ thầy cô chấm bài'}
             </p>
           </div>
           <button
-            onClick={() => showToast('Mở báo cáo học lực học kỳ chi tiết', 'info')}
+            type="button"
+            onClick={() => setIsReportModalOpen(true)}
             className="mt-3 text-xs font-bold text-slate-800 hover:text-black flex items-center gap-1"
           >
             <span>Xem phiếu liên lạc điện tử</span>
@@ -222,7 +203,7 @@ export function ProgressFeed({ child, habits }: ProgressFeedProps) {
             </p>
           </div>
           <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#F5F3EF] text-slate-700">
-            Tuần 1 Tháng 9
+            {childHabits.length} môn / nhận xét
           </span>
         </div>
 
@@ -407,6 +388,10 @@ export function ProgressFeed({ child, habits }: ProgressFeedProps) {
         onClose={() => setIsReportModalOpen(false)}
         child={child}
         habits={childHabits}
+        attendanceRate={attendanceRate}
+        avgHomeworkScore={effectiveAvgScore}
+        completedSessions={totalSessionsDone}
+        totalSessions={totalSessionsPlan}
       />
     </div>
   );

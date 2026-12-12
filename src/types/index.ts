@@ -49,7 +49,7 @@ export interface Classroom {
   status: 'active' | 'maintenance';
 }
 
-export type ScheduleConflictType = 'tutor' | 'room' | 'capacity' | 'invalid_time' | 'room_maintenance';
+export type ScheduleConflictType = 'tutor' | 'room' | 'capacity' | 'invalid_time' | 'room_maintenance' | 'outside_availability';
 
 export interface ScheduleConflictResult {
   hasConflict: boolean;
@@ -57,12 +57,34 @@ export interface ScheduleConflictResult {
   type?: ScheduleConflictType;
   conflictingEvent?: ScheduleEvent;
   message?: string;
+  warning?: string;
   roomCapacity?: number;
   studentCount?: number;
 }
 
+export interface SlidePage {
+  id: string;
+  badge: string;
+  title: string;
+  bullets: string[];
+}
+
+export interface WhiteboardStroke {
+  id: string;
+  tool: 'pen' | 'highlighter' | 'line' | 'rect' | 'eraser';
+  color: string;
+  width: number;
+  points: { x: number; y: number }[];
+}
+
+export interface WhiteboardData {
+  strokes: WhiteboardStroke[];
+  updatedAt?: string;
+}
+
 export interface ScheduleEvent {
   id: string;
+  courseId?: string;
   title: string;
   subject: SubjectType;
   dayOfWeek: number; // 1 = Mon, 2 = Tue, ..., 7 = Sun
@@ -82,6 +104,8 @@ export interface ScheduleEvent {
   onlineMeetingUrl?: string;
   documentUrl?: string;
   description?: string;
+  whiteboardData?: WhiteboardData;
+  slidesData?: SlidePage[];
 }
 
 export interface Student {
@@ -162,11 +186,29 @@ export interface TuitionInvoice {
   courseName: string;
   amount: number; // VND
   dueDate: string;
-  status: 'paid' | 'pending' | 'overdue';
+  status: 'paid' | 'pending' | 'overdue' | 'verifying' | 'cancelled';
   paymentDate?: string;
   paymentCode: string;
   sessionsCount: number;
   discountAmount?: number;
+}
+
+export interface TutorAvailabilitySlot {
+  id?: number;
+  tutorId: string;
+  dayOfWeek: number;
+  slotCode: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface GlobalSearchResult {
+  id: string;
+  category: 'course' | 'student' | 'tutor' | 'resource' | 'invoice' | 'schedule';
+  title: string;
+  subtitle: string;
+  href: string;
+  badge?: string;
 }
 
 export interface Course {
@@ -278,6 +320,9 @@ export interface Quiz {
   courseId: string;
   courseTitle: string;
   subject: SubjectType;
+  tutorId?: string;
+  status?: 'draft' | 'published' | 'archived';
+  maxAttempts?: number;
   title: string;           // Tiêu đề đề thi: "Khảo sát chất lượng Toán 12 - Số 01"
   description: string;
   durationMinutes: number; // Thời gian làm bài (e.g. 45 phút, 90 phút)
@@ -319,10 +364,10 @@ export interface KnowledgeGapReport {
   timeSpentSeconds: number;
   completionDate: string;
   levelAccuracy: {
-    recognition: number;       // % đúng ở mức Nhận biết
-    comprehension: number;     // % đúng ở mức Thông hiểu
-    application: number;       // % đúng ở mức Vận dụng
-    advancedApplication: number; // % đúng ở mức Vận dụng cao
+    recognition: number | null;       // % đúng ở mức Nhận biết (null nếu không có câu nào)
+    comprehension: number | null;     // % đúng ở mức Thông hiểu
+    application: number | null;       // % đúng ở mức Vận dụng
+    advancedApplication: number | null; // % đúng ở mức Vận dụng cao
   };
   topicGaps: TopicGapItem[];   // Phân tích chi tiết từng chuyên đề kiến thức
   strengthsSummary: string;    // Tóm tắt thế mạnh
@@ -383,7 +428,7 @@ export interface RubricGradingPayload {
 }
 
 
-export type LeadStatus = 'consulting' | 'trial_lesson' | 'enrolled' | 'pending_provision' | 'provisioned';
+export type LeadStatus = 'consulting' | 'trial_lesson' | 'enrolled' | 'pending_provision' | 'provisioned' | 'rejected';
 
 export interface AdmissionsLead {
   id: string;
@@ -397,6 +442,7 @@ export interface AdmissionsLead {
   consultantName: string;
   status: LeadStatus;
   notes?: string;
+  rejectionReason?: string;
   createdAt: string;
   requestedAt?: string;
   provisionedAt?: string;
@@ -432,9 +478,10 @@ export interface CourseRegistration {
   approvedAt?: string;
   approvedBy?: string; // Tên cán bộ Học vụ / Chủ trung tâm đã duyệt
   assignedRoom?: string; // Phòng học hoặc link Google Meet
+  rejectionReason?: string;
 
   // Bước 4: Thanh toán học phí
-  paymentStatus: 'unpaid' | 'paid';
+  paymentStatus: 'unpaid' | 'verifying' | 'paid';
   paymentCode: string; // Mã thanh toán VietQR (VD: "DK-IELTS-882")
   paidAt?: string;
 
@@ -478,6 +525,7 @@ export interface CourseResource {
   duration?: string;
   description?: string;
   uploadedBy: string;
+  uploadedById?: string;
   uploadedAt: string;
   gradeLevel?: string;
   subject?: SubjectType;

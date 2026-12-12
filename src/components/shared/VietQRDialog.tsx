@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Copy, Check, QrCode, ShieldCheck, ArrowRight, Landmark } from 'lucide-react';
 import { formatVND } from '@/lib/utils';
+import { apiClient } from '@/lib/apiClient';
 import { useToast } from './ToastNotification';
 
 interface VietQRDialogProps {
@@ -15,13 +16,45 @@ interface VietQRDialogProps {
     amount: number;
     paymentCode: string;
   } | null;
-  onPaymentSuccess?: (invoiceId: string) => void;
+  onPaymentSuccess?: (invoiceId: string, updatedStatus?: 'verifying' | 'paid') => void;
+  canConfirmPaid?: boolean;
+  onMarkVerifying?: (invoiceId: string) => Promise<void> | void;
 }
 
-export function VietQRDialog({ isOpen, onClose, invoice, onPaymentSuccess }: VietQRDialogProps) {
+export function VietQRDialog({
+  isOpen,
+  onClose,
+  invoice,
+  onPaymentSuccess,
+  canConfirmPaid = false,
+  onMarkVerifying,
+}: VietQRDialogProps) {
   const { showToast } = useToast();
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const paymentTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+      if (paymentTimeoutRef.current) clearTimeout(paymentTimeoutRef.current);
+    };
+  }, []);
+
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
 
   if (!isOpen || !invoice) return null;
 
@@ -33,32 +66,75 @@ export function VietQRDialog({ isOpen, onClose, invoice, onPaymentSuccess }: Vie
     amount: invoice.amount,
   };
 
-  const handleCopy = (text: string, field: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedField(field);
-    showToast(`Đã sao chép ${field}: ${text}`, 'info');
-    setTimeout(() => setCopiedField(null), 2000);
+  const handleCopy = async (text: string, field: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(field);
+      showToast(`Đã sao chép ${field}: ${text}`, 'info');
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = setTimeout(() => setCopiedField(null), 2000);
+    } catch {
+      showToast('Không thể sao chép tự động. Vui lòng sao chép thủ công.', 'warning');
+    }
   };
 
-  const handleSimulatePayment = () => {
+  const handleConfirmTransfer = async () => {
+    if (isProcessing) return;
     setIsProcessing(true);
-    setTimeout(() => {
-      setIsProcessing(false);
-      showToast('Giao dịch thành công! Hệ thống đã ghi nhận học phí.', 'success');
-      if (onPaymentSuccess) {
-        onPaymentSuccess(invoice.id);
+
+    if (canConfirmPaid) {
+      if (paymentTimeoutRef.current) clearTimeout(paymentTimeoutRef.current);
+      paymentTimeoutRef.current = setTimeout(async () => {
+        try {
+          if (onPaymentSuccess) {
+            onPaymentSuccess(invoice.id, 'paid');
+          } else {
+            await apiClient.patch(`/api/invoices/${encodeURIComponent(invoice.id)}`, { status: 'paid' });
+          }
+          showToast('Giao dịch thành công! Hệ thống đã ghi nhận học phí.', 'success');
+          onClose();
+        } catch (err: any) {
+          showToast(err?.message || 'Không thể xác nhận thanh toán.', 'warning');
+        } finally {
+          setIsProcessing(false);
+        }
+      }, 600);
+      return;
+    }
+
+    try {
+      if (onMarkVerifying) {
+        await onMarkVerifying(invoice.id);
+      } else {
+        await apiClient.patch(`/api/invoices/${encodeURIComponent(invoice.id)}`, { status: 'verifying' });
       }
+      if (onPaymentSuccess) {
+        onPaymentSuccess(invoice.id, 'verifying');
+      }
+      showToast(
+        'Đã gửi xác nhận chuyển khoản! Ban Kế toán sẽ đối soát và kích hoạt trong ít phút.',
+        'success'
+      );
       onClose();
-    }, 1500);
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể gửi xác nhận chuyển khoản. Vui lòng thử lại.', 'warning');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   // Generate VietQR URL
-  const qrUrl = `https://img.vietqr.io/image/970422-${bankInfo.accountNumber}-compact2.png?amount=${bankInfo.amount}&addInfo=${encodeURIComponent(
+  const qrUrl = `https://img.vietqr.io/image/970422-${encodeURIComponent(
+    bankInfo.accountNumber
+  )}-compact2.png?amount=${encodeURIComponent(String(bankInfo.amount))}&addInfo=${encodeURIComponent(
     bankInfo.transferContent
   )}&accountName=${encodeURIComponent(bankInfo.accountName)}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={onClose}
+    >
       <div
         className="bg-white w-full max-w-lg rounded-3xl shadow-float overflow-hidden border border-slate-100 flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
@@ -75,6 +151,7 @@ export function VietQRDialog({ isOpen, onClose, invoice, onPaymentSuccess }: Vie
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors text-white"
           >
@@ -99,16 +176,15 @@ export function VietQRDialog({ isOpen, onClose, invoice, onPaymentSuccess }: Vie
           {/* QR Code Container */}
           <div className="flex flex-col items-center justify-center p-5 bg-gradient-to-b from-white to-slate-50 border border-slate-200/80 rounded-2xl shadow-sm">
             <div className="relative p-2 bg-white rounded-xl shadow-md border border-slate-100">
-              {/* Fallback to simulated QR SVG if image loading is restricted */}
+              {/* Fallback to QR server if VietQR image loading is restricted */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={qrUrl}
                 alt="VietQR Code"
                 className="w-56 h-auto object-contain rounded-lg"
                 onError={(e) => {
-                  // Fallback to QR server if vietqr is slow
                   (e.target as HTMLImageElement).src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
-                    `2|99|0912345678|CONG TY EDUCONNECT|${invoice.amount}|${invoice.paymentCode}`
+                    `2|99|${bankInfo.accountNumber}|${bankInfo.accountName}|${bankInfo.amount}|${bankInfo.transferContent}`
                   )}`;
                 }}
               />
@@ -138,6 +214,7 @@ export function VietQRDialog({ isOpen, onClose, invoice, onPaymentSuccess }: Vie
               <div className="flex items-center gap-2">
                 <span className="font-mono font-bold text-slate-900">{bankInfo.accountNumber}</span>
                 <button
+                  type="button"
                   onClick={() => handleCopy(bankInfo.accountNumber, 'Số tài khoản')}
                   className="p-1 hover:bg-slate-200 rounded text-slate-500 hover:text-slate-800 transition-colors"
                   title="Sao chép STK"
@@ -154,6 +231,7 @@ export function VietQRDialog({ isOpen, onClose, invoice, onPaymentSuccess }: Vie
                   {bankInfo.transferContent}
                 </span>
                 <button
+                  type="button"
                   onClick={() => handleCopy(bankInfo.transferContent, 'Nội dung')}
                   className="p-1 hover:bg-slate-200 rounded text-slate-500 hover:text-slate-800 transition-colors"
                   title="Sao chép nội dung"
@@ -168,15 +246,17 @@ export function VietQRDialog({ isOpen, onClose, invoice, onPaymentSuccess }: Vie
         {/* Modal Footer */}
         <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
           <button
+            type="button"
             onClick={onClose}
             className="px-4 py-2.5 rounded-full text-sm font-semibold text-slate-600 hover:bg-slate-200/70 transition-colors"
           >
             Đóng
           </button>
           <button
-            onClick={handleSimulatePayment}
+            type="button"
+            onClick={handleConfirmTransfer}
             disabled={isProcessing}
-            className="px-5 py-2.5 rounded-full text-sm font-semibold bg-slate-900 hover:bg-black text-white flex items-center gap-2 shadow-sm transition-all"
+            className="px-5 py-2.5 rounded-full text-sm font-semibold bg-slate-900 hover:bg-black text-white flex items-center gap-2 shadow-sm transition-all disabled:opacity-60"
           >
             {isProcessing ? (
               <>
@@ -185,7 +265,7 @@ export function VietQRDialog({ isOpen, onClose, invoice, onPaymentSuccess }: Vie
               </>
             ) : (
               <>
-                Tôi đã chuyển khoản thành công
+                {canConfirmPaid ? 'Xác nhận đã thu tiền' : 'Tôi đã chuyển khoản thành công'}
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

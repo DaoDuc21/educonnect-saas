@@ -26,6 +26,7 @@ interface AdmissionsLeadManagerProps {
   onAddLead: (leadData: Omit<AdmissionsLead, 'id' | 'createdAt' | 'status' | 'requestedAt' | 'provisionedAt'>) => void;
   onUpdateLeadStatus: (leadId: string, status: LeadStatus) => void;
   onRequestAccountProvision: (leadId: string) => void;
+  onRejectLead?: (leadId: string, reason: string) => Promise<void> | void;
   currentUserName: string;
 }
 
@@ -34,11 +35,15 @@ export const AdmissionsLeadManager: React.FC<AdmissionsLeadManagerProps> = ({
   onAddLead,
   onUpdateLeadStatus,
   onRequestAccountProvision,
+  onRejectLead,
   currentUserName,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | LeadStatus>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [rejectingLead, setRejectingLead] = useState<AdmissionsLead | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   // Form State
   const [studentName, setStudentName] = useState('');
@@ -51,21 +56,22 @@ export const AdmissionsLeadManager: React.FC<AdmissionsLeadManagerProps> = ({
 
   const handleSubmitNewLead = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentName || !parentPhone || !studentEmail) {
-      alert('Vui lòng điền đầy đủ: Tên học sinh, SĐT phụ huynh và Email Gmail!');
+    if (!studentName.trim() || !parentPhone.trim() || !studentEmail.trim()) {
+      setFormError('Vui lòng điền đầy đủ: Tên học sinh, SĐT phụ huynh và Email Gmail!');
       return;
     }
+    setFormError(null);
 
     onAddLead({
-      studentName,
+      studentName: studentName.trim(),
       grade,
-      parentName: parentName || 'Phụ huynh ' + studentName,
-      parentPhone,
-      studentEmail,
-      desiredCourse: desiredCourse || 'Toán học Tuyển sinh 10 Chuyên',
+      parentName: parentName.trim() || 'Phụ huynh ' + studentName.trim(),
+      parentPhone: parentPhone.trim(),
+      studentEmail: studentEmail.trim(),
+      desiredCourse: desiredCourse.trim() || 'Toán học Tuyển sinh 10 Chuyên',
       consultantId: 'adm-current',
       consultantName: currentUserName,
-      notes,
+      notes: notes.trim(),
     });
 
     // Reset form
@@ -124,6 +130,13 @@ export const AdmissionsLeadManager: React.FC<AdmissionsLeadManagerProps> = ({
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
             Đã cấp tài khoản chính thức
+          </span>
+        );
+      case 'rejected':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+            <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+            Đã từ chối
           </span>
         );
       default:
@@ -296,6 +309,12 @@ export const AdmissionsLeadManager: React.FC<AdmissionsLeadManagerProps> = ({
                 </div>
               )}
 
+              {lead.status === 'rejected' && lead.rejectionReason && (
+                <div className="text-xs bg-rose-50 p-2.5 rounded-xl border border-rose-200 text-rose-800">
+                  <strong>Lý do từ chối:</strong> {lead.rejectionReason}
+                </div>
+              )}
+
               <div className="text-[11px] text-slate-400 flex items-center gap-3">
                 <span>Tư vấn viên: <strong>{lead.consultantName}</strong></span>
                 <span>• Ngày tiếp nhận: {lead.createdAt}</span>
@@ -324,8 +343,22 @@ export const AdmissionsLeadManager: React.FC<AdmissionsLeadManagerProps> = ({
                   <option value="enrolled">Đăng ký thành công</option>
                   <option value="pending_provision">Chờ Admin cấp acc</option>
                   <option value="provisioned" disabled>Đã cấp tài khoản</option>
+                  <option value="rejected" disabled>Đã từ chối</option>
                 </select>
               </div>
+
+              {onRejectLead && lead.status !== 'provisioned' && lead.status !== 'rejected' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRejectingLead(lead);
+                    setRejectReason('');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-all"
+                >
+                  Từ chối hồ sơ
+                </button>
+              )}
 
               {/* Action Button: Send Request to Admin */}
               {lead.status === 'enrolled' && (
@@ -383,6 +416,11 @@ export const AdmissionsLeadManager: React.FC<AdmissionsLeadManagerProps> = ({
             </div>
 
             <form onSubmit={handleSubmitNewLead} className="space-y-4 mt-5">
+              {formError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                  {formError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Họ và tên học sinh <span className="text-red-500">*</span>
@@ -505,6 +543,54 @@ export const AdmissionsLeadManager: React.FC<AdmissionsLeadManagerProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {rejectingLead && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-slate-900 text-base">Từ chối hồ sơ tuyển sinh</h3>
+              <button
+                type="button"
+                onClick={() => setRejectingLead(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Học sinh: <strong>{rejectingLead.studentName}</strong> ({rejectingLead.studentEmail})
+            </p>
+            <textarea
+              rows={3}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Nhập lý do từ chối hồ sơ..."
+              className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectingLead(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 rounded-xl"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={!rejectReason.trim()}
+                onClick={async () => {
+                  if (!onRejectLead || !rejectReason.trim()) return;
+                  await onRejectLead(rejectingLead.id, rejectReason.trim());
+                  setRejectingLead(null);
+                }}
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-xl"
+              >
+                Xác nhận từ chối
+              </button>
+            </div>
           </div>
         </div>
       )}

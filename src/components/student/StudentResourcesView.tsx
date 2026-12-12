@@ -23,7 +23,7 @@ import {
   GraduationCap
 } from 'lucide-react';
 import { CourseResource, Course } from '@/types';
-import { cn } from '@/lib/utils';
+import { cn, sanitizeExternalUrl } from '@/lib/utils';
 
 interface StudentResourcesViewProps {
   resources: CourseResource[];
@@ -44,23 +44,21 @@ export const StudentResourcesView: React.FC<StudentResourcesViewProps> = ({
   const [selectedType, setSelectedType] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Enrolled courses list
+  // Fail-closed scoping: if enrolledCourseIds is provided, restrict strictly to those IDs (empty => empty)
+  const allowedResources = useMemo(() => {
+    if (!Array.isArray(enrolledCourseIds)) return resources;
+    const allowedSet = new Set(enrolledCourseIds);
+    return resources.filter((res) => allowedSet.has(res.courseId));
+  }, [resources, enrolledCourseIds]);
+
   const activeCourses = useMemo(() => {
-    if (!enrolledCourseIds || enrolledCourseIds.length === 0) {
-      return courses;
-    }
-    return courses.filter((c) => enrolledCourseIds.includes(c.id));
+    if (!Array.isArray(enrolledCourseIds)) return courses;
+    const allowedSet = new Set(enrolledCourseIds);
+    return courses.filter((c) => allowedSet.has(c.id));
   }, [courses, enrolledCourseIds]);
 
-  // Filtered resources
   const filteredResources = useMemo(() => {
-    return resources.filter((res) => {
-      // If student has enrolled courses, verify relevance if desired, or allow all courses they study
-      const isCourseAllowed =
-        !enrolledCourseIds ||
-        enrolledCourseIds.length === 0 ||
-        enrolledCourseIds.includes(res.courseId);
-
+    return allowedResources.filter((res) => {
       const matchCourse = selectedCourseId === 'all' || res.courseId === selectedCourseId;
       const matchType = selectedType === 'all' || res.type === selectedType;
       const matchSearch =
@@ -69,19 +67,19 @@ export const StudentResourcesView: React.FC<StudentResourcesViewProps> = ({
         (res.description && res.description.toLowerCase().includes(searchQuery.toLowerCase())) ||
         res.courseTitle.toLowerCase().includes(searchQuery.toLowerCase());
 
-      return isCourseAllowed && matchCourse && matchType && matchSearch;
+      return matchCourse && matchType && matchSearch;
     });
-  }, [resources, enrolledCourseIds, selectedCourseId, selectedType, searchQuery]);
+  }, [allowedResources, selectedCourseId, selectedType, searchQuery]);
 
-  // Video recordings count
+  // Video recordings count (scoped to allowedResources)
   const videoCount = useMemo(() => {
-    return resources.filter((r) => r.type === 'recording').length;
-  }, [resources]);
+    return allowedResources.filter((r) => r.type === 'recording').length;
+  }, [allowedResources]);
 
-  // Documents count
+  // Documents count (scoped to allowedResources)
   const docCount = useMemo(() => {
-    return resources.filter((r) => r.type !== 'recording').length;
-  }, [resources]);
+    return allowedResources.filter((r) => r.type !== 'recording').length;
+  }, [allowedResources]);
 
   const getTypeIcon = (type: CourseResource['type']) => {
     switch (type) {
@@ -307,29 +305,41 @@ export const StudentResourcesView: React.FC<StudentResourcesViewProps> = ({
 
                 {/* Primary Action Button */}
                 <div className="pt-4 mt-4 border-t border-slate-100">
-                  <a
-                    href={res.fileUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={cn(
-                      "w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95",
-                      isVideo
-                        ? "bg-indigo-600 hover:bg-indigo-700 text-white"
-                        : "bg-slate-900 hover:bg-black text-white"
-                    )}
-                  >
-                    {isVideo ? (
-                      <>
-                        <Play className="w-3.5 h-3.5 fill-white" />
-                        <span>Xem Lại Video Bài Giảng</span>
-                      </>
-                    ) : (
-                      <>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Xem & Tải Tài Liệu</span>
-                      </>
-                    )}
-                  </a>
+                  {(() => {
+                    const safeUrl = sanitizeExternalUrl(res.fileUrl);
+                    if (!safeUrl) {
+                      return (
+                        <span className="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-slate-100 text-slate-400 text-xs font-semibold">
+                          Đường dẫn tài liệu không hợp lệ
+                        </span>
+                      );
+                    }
+                    return (
+                      <a
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={cn(
+                          "w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95",
+                          isVideo
+                            ? "bg-indigo-600 hover:bg-indigo-700 text-white"
+                            : "bg-slate-900 hover:bg-black text-white"
+                        )}
+                      >
+                        {isVideo ? (
+                          <>
+                            <Play className="w-3.5 h-3.5 fill-white" />
+                            <span>Xem Lại Video Bài Giảng</span>
+                          </>
+                        ) : (
+                          <>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Xem & Tải Tài Liệu</span>
+                          </>
+                        )}
+                      </a>
+                    );
+                  })()}
                 </div>
               </div>
             );

@@ -193,64 +193,60 @@ export const LearningResourcesHub: React.FC<LearningResourcesHubProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
-      <div className="bg-white rounded-3xl p-6 md:p-8 border border-slate-200/80 shadow-soft">
+      <div className="bg-white rounded-2xl p-6 border border-[#E2E8F0] shadow-soft">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
-                <FolderOpen className="w-5 h-5" />
-              </div>
-              <h2 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
-                Kho Tài Liệu & Video Bài Giảng
-              </h2>
-            </div>
-            <p className="text-xs md:text-sm text-slate-500">
-              Quản lý tài nguyên số, đề thi minh họa và video ghi hình Google Meet theo từng lớp học
+            <h2 className="text-xl sm:text-2xl font-bold text-[#0F172A] tracking-[-0.02em]">
+              Kho tài liệu &amp; video bài giảng
+            </h2>
+            <p className="text-[13px] text-[#64748B]">
+              Quản lý tài liệu số, đề thi minh họa và video ghi hình Google Meet theo từng lớp học
             </p>
           </div>
 
           <button
+            type="button"
             onClick={handleOpenAddModal}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-slate-900 hover:bg-black text-white text-xs font-bold shadow-soft transition-all active:scale-95 self-start md:self-auto"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl btn-accent text-xs font-semibold self-start md:self-auto cursor-pointer"
           >
-            <Plus className="w-4 h-4 text-amber-300" />
-            <span>Tải Lên Tài Nguyên Mới</span>
+            <Plus className="w-4 h-4" strokeWidth={2} />
+            <span>Tải lên tài nguyên</span>
           </button>
         </div>
 
-        {/* Quick Stats Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-6 border-t border-slate-100">
-          <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-100">
-            <div className="text-xs text-slate-500 font-medium">Tổng tài nguyên</div>
-            <div className="text-2xl font-black text-slate-900 mt-1">{stats.total}</div>
+        {/* Modern Clean Stats Grid */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-5 border-t border-[#F1F5F9]">
+          <div className="bg-[#F8FAFC] rounded-xl p-3.5 border border-[#E2E8F0]">
+            <div className="text-xs font-medium text-[#64748B]">Tổng tài nguyên</div>
+            <div className="text-2xl font-bold font-mono tabular text-[#0F172A] mt-1">{stats.total}</div>
           </div>
-          <div className="bg-indigo-50/60 rounded-2xl p-3.5 border border-indigo-100/60">
-            <div className="text-xs text-indigo-600 font-medium">Video ghi hình</div>
-            <div className="text-2xl font-black text-indigo-900 mt-1">{stats.recordings}</div>
+          <div className="bg-[#F8FAFC] rounded-xl p-3.5 border border-[#E2E8F0]">
+            <div className="text-xs font-medium text-[#64748B]">Video ghi hình</div>
+            <div className="text-2xl font-bold font-mono tabular text-[#0F172A] mt-1">{stats.recordings}</div>
           </div>
-          <div className="bg-rose-50/60 rounded-2xl p-3.5 border border-rose-100/60">
-            <div className="text-xs text-rose-600 font-medium">Tài liệu & Slide</div>
-            <div className="text-2xl font-black text-rose-900 mt-1">{stats.docs}</div>
+          <div className="bg-[#F8FAFC] rounded-xl p-3.5 border border-[#E2E8F0]">
+            <div className="text-xs font-medium text-[#64748B]">Tài liệu &amp; slide</div>
+            <div className="text-2xl font-bold font-mono tabular text-[#DC2626] mt-1">{stats.docs}</div>
           </div>
-          <div className="bg-emerald-50/60 rounded-2xl p-3.5 border border-emerald-100/60">
-            <div className="text-xs text-emerald-600 font-medium">Đề thi khảo sát</div>
-            <div className="text-2xl font-black text-emerald-900 mt-1">{stats.exams}</div>
+          <div className="bg-[#F8FAFC] rounded-xl p-3.5 border border-[#E2E8F0]">
+            <div className="text-xs font-medium text-[#64748B]">Đề thi khảo sát</div>
+            <div className="text-2xl font-bold font-mono tabular text-[#0F172A] mt-1">{stats.exams}</div>
           </div>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-soft space-y-4">
+      <div className="bg-white rounded-2xl p-4 border border-[#E2E8F0] shadow-soft space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
           {/* Search Input */}
           <div className="md:col-span-5 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm kiếm theo tiêu đề tài liệu, nội dung..."
-              className="w-full pl-9 pr-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
+              placeholder="Tìm tài liệu theo tiêu đề hoặc nội dung"
+              className="w-full h-9 pl-9 pr-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DC2626]/20 focus:border-[#DC2626] transition-colors"
             />
           </div>
 

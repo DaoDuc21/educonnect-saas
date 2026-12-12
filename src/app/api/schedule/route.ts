@@ -1,68 +1,101 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ScheduleRepository } from '@/lib/db/repositories/schedule.repository';
-import { mockScheduleEvents } from '@/data/mockData';
+import { OperationsRepository } from '@/lib/db/repositories/operations.repository';
+import { requireAdminRoles, requireAuth } from '@/lib/auth/rbac';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  try {
-    const startDate = req.nextUrl.searchParams.get('startDate') || '2026-01-01';
-    const endDate = req.nextUrl.searchParams.get('endDate') || '2026-12-31';
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
 
-    let events;
-    try {
-      events = await ScheduleRepository.listByDateRange(startDate, endDate);
-    } catch {
-      // Fallback
-      events = mockScheduleEvents;
+  try {
+    const startDate = req.nextUrl.searchParams.get('startDate');
+    const endDate = req.nextUrl.searchParams.get('endDate');
+
+    let events =
+      startDate && endDate
+        ? await ScheduleRepository.listByDateRange(startDate, endDate)
+        : await ScheduleRepository.listAll();
+
+    if (auth.user.role === 'student') {
+      events = events.filter((e) => e.studentIds.includes(auth.user.id));
+    } else if (auth.user.role === 'tutor') {
+      events = events.filter((e) => e.tutorId === auth.user.id);
     }
 
-    return NextResponse.json({
-      success: true,
-      count: events.length,
-      data: events,
-    });
+    return NextResponse.json({ success: true, count: events.length, data: events });
   } catch (error: any) {
-    return NextResponse.json(
-      { success: false, error: error.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
 
-/**
- * POST /api/schedule/check-conflict
- * Fast conflict detection before saving or updating a session
- */
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
-    const { tutorId, room, dateStr, startTime, endTime, excludeEventId } = body;
 
-    if (!tutorId || !dateStr || !startTime || !endTime) {
-      return NextResponse.json(
-        { success: false, error: 'Thiếu thông tin bắt buộc (tutorId, dateStr, startTime, endTime)' },
-        { status: 400 }
+    // Conflict check mode (can be called by admin/academic)
+    if (body.checkOnly) {
+      const conflictResult = await ScheduleRepository.checkConflict(
+        body.tutorId,
+        body.room || '',
+        body.dateStr || '',
+        body.startTime,
+        body.endTime,
+        body.excludeEventId,
+        body.dayOfWeek,
+        body.studentIds
       );
+      return NextResponse.json({ success: true, ...conflictResult });
     }
 
-    const conflictResult = await ScheduleRepository.checkConflict(
-      tutorId,
-      room || '',
-      dateStr,
-      startTime,
-      endTime,
-      excludeEventId
-    );
+    // Creating a new schedule event requires admin / academic_coordinator
+    const adminCheck = await requireAdminRoles(req, ['super_admin', 'academic_coordinator']);
+    if (!adminCheck.ok) return adminCheck.response;
 
-    return NextResponse.json({
-      success: true,
-      ...conflictResult,
-    });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, error: error.message },
-      { status: 500 }
+    const conflict = await ScheduleRepository.checkConflict(
+      body.tutorId,
+      body.room || '',
+      body.dateStr || '',
+      body.startTime,
+      body.endTime,
+      undefined,
+      body.dayOfWeek,
+      body.studentIds
     );
+    if (conflict.hasConflict) {
+      return NextResponse.json({ success: false, error: conflict.message, conflict }, { status: 409 });
+    }
+
+    const created = await ScheduleRepository.create(body);
+
+    await OperationsRepository.addNotification({
+      title: `Ca dạy mới: ${created.title}`,
+      message: `Ca dạy ${created.title} (${created.startTime} - ${created.endTime}) ngày ${created.dateStr} tại ${created.room}.`,
+      type: 'schedule',
+      targetRole: 'tutor',
+      targetUserId: created.tutorId,
+      targetTab: 'classes',
+      entityId: created.id,
+    });
+
+    for (const stuId of created.studentIds) {
+      await OperationsRepository.addNotification({
+        title: `Lịch học mới: ${created.title}`,
+        message: `Buổi học ${created.title} (${created.startTime} - ${created.endTime}) ngày ${created.dateStr} tại ${created.room}.`,
+        type: 'schedule',
+        targetRole: 'student',
+        targetUserId: stuId,
+        targetTab: 'student-schedule',
+        entityId: created.id,
+      });
+    }
+
+    return NextResponse.json({ success: true, data: created, warning: conflict.warning }, { status: 201 });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }

@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { Search, Filter, Phone, BookOpen, MoreVertical, CheckCircle2, PauseCircle } from 'lucide-react';
 import { Student, Course, AttendanceRecord } from '@/types';
 import { StatusBadge } from '../shared/Badge';
-import { useToast } from '../shared/ToastNotification';
+import { StudentDetailModal } from './StudentDetailModal';
 import { ExportDropdown } from '../common/ExportDropdown';
 import {
   exportToExcel,
@@ -17,13 +17,14 @@ interface StudentTableProps {
   students: Student[];
   courses?: Course[];
   attendanceRecords?: AttendanceRecord[];
+  onSelectStudent?: (student: Student) => void;
 }
 
-export function StudentTable({ students, courses, attendanceRecords }: StudentTableProps) {
-  const { showToast } = useToast();
+export function StudentTable({ students, courses, onSelectStudent }: StudentTableProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [selectedClass, setSelectedClass] = useState<string>('all');
+  const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
 
   // Extract unique classes/courses from students and courses
   const availableClasses = useMemo(() => {
@@ -253,10 +254,14 @@ export function StudentTable({ students, courses, attendanceRecords }: StudentTa
                 {/* Actions */}
                 <td className="py-4 px-6 text-right">
                   <button
-                    onClick={() => showToast(`Mở hồ sơ chi tiết học viên: ${student.name}`, 'info')}
-                    className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-colors"
+                    type="button"
+                    onClick={() => {
+                      setDetailStudentId(student.id);
+                      onSelectStudent?.(student);
+                    }}
+                    className="px-3 py-1.5 rounded-full bg-slate-900 hover:bg-black text-white font-semibold text-xs transition-colors"
                   >
-                    Xem hồ sơ
+                    Xem hồ sơ 360°
                   </button>
                 </td>
               </tr>
@@ -264,6 +269,11 @@ export function StudentTable({ students, courses, attendanceRecords }: StudentTa
           </tbody>
         </table>
       </div>
+
+      <StudentDetailModal
+        studentId={detailStudentId}
+        onClose={() => setDetailStudentId(null)}
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Clock, Check, Sparkles, AlertCircle, Save } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useToast } from '../shared/ToastNotification';
@@ -49,8 +49,14 @@ export function AvailabilityPicker({
 
   // Selected availability key format: `${dayId}-${shiftId}`
   const [selectedSlots, setSelectedSlots] = useState<Set<string>>(() => {
-    return new Set(initialSlots && initialSlots.length > 0 ? initialSlots : defaultPreset);
+    return new Set(initialSlots !== undefined ? initialSlots : defaultPreset);
   });
+
+  useEffect(() => {
+    if (initialSlots !== undefined) {
+      setSelectedSlots(new Set(initialSlots));
+    }
+  }, [initialSlots]);
 
   const toggleSlot = (dayId: number, shiftId: string) => {
     const key = `${dayId}-${shiftId}`;
@@ -100,18 +106,18 @@ export function AvailabilityPicker({
     showToast('Đã xóa tất cả khung giờ rảnh', 'info');
   };
 
+  const totalTeachingHours = (selectedSlots.size * 1.5).toFixed(1);
+
   const handleSave = () => {
     const slotsArray = Array.from(selectedSlots);
     if (onSaveAvailability) {
       onSaveAvailability(slotsArray);
     }
     showToast(
-      `Đã cập nhật ${selectedSlots.size} khung giờ rảnh (${selectedSlots.size * 1.5} giờ/tuần) lên hệ thống điều phối!`,
+      `Đã cập nhật ${selectedSlots.size} khung giờ rảnh (${totalTeachingHours} giờ/tuần) lên hệ thống điều phối!`,
       'success'
     );
   };
-
-  const totalTeachingHours = (selectedSlots.size * 1.5).toFixed(1);
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200/80 shadow-soft overflow-hidden">
@@ -135,30 +141,35 @@ export function AvailabilityPicker({
 
         <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={handleSelectQuickMorning}
             className="px-3 py-1.5 rounded-full bg-[#F5F3EF] hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
           >
             + Ca sáng (T2-T6)
           </button>
           <button
+            type="button"
             onClick={handleSelectQuickEvening}
             className="px-3 py-1.5 rounded-full bg-[#F5F3EF] hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
           >
             + Ca tối (18h-21h)
           </button>
           <button
+            type="button"
             onClick={handleSelectQuickWeekend}
             className="px-3 py-1.5 rounded-full bg-[#F5F3EF] hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
           >
             + Cuối tuần (T7, CN)
           </button>
           <button
+            type="button"
             onClick={handleClear}
             className="px-3 py-1.5 rounded-full text-slate-500 hover:text-slate-800 text-xs font-semibold transition-colors"
           >
             Làm trống
           </button>
           <button
+            type="button"
             onClick={handleSave}
             className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-900 hover:bg-black text-white text-xs font-semibold shadow-soft transition-all"
           >

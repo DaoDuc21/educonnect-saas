@@ -23,10 +23,9 @@ import {
   Flame,
 } from 'lucide-react';
 import { HomeworkAssignment, HomeworkSubmission, Quiz, QuizSubmission } from '@/types';
-import { cn, getSubjectColor } from '@/lib/utils';
+import { cn, getSubjectColor, sanitizeExternalUrl } from '@/lib/utils';
 import { SubmitHomeworkModal } from './SubmitHomeworkModal';
 import { QuizEngineModal } from './QuizEngineModal';
-import { mockQuizzes, mockQuizSubmissions } from '@/data/mockQuizzes';
 
 interface StudentHomeworkViewProps {
   homeworkList: HomeworkAssignment[];
@@ -43,12 +42,12 @@ interface StudentHomeworkViewProps {
 export function StudentHomeworkView({
   homeworkList,
   submissionsList,
-  studentId = 'stu-1',
-  studentName = 'Nguyễn Minh Quân',
-  studentAvatar = 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80',
+  studentId = '',
+  studentName = 'Học viên',
+  studentAvatar = '',
   onSubmitHomework,
-  quizzes = mockQuizzes,
-  quizSubmissions = mockQuizSubmissions,
+  quizzes = [],
+  quizSubmissions = [],
   onCompleteQuiz,
 }: StudentHomeworkViewProps) {
   // Main view tab: 'homework' | 'quizzes'
@@ -70,11 +69,11 @@ export function StudentHomeworkView({
     setLocalQuizSubmissions(quizSubmissions);
   }, [quizSubmissions]);
 
-  // Student's homework submissions
-  const mySubmissions = submissionsList.filter((s) => s.studentId === studentId);
+  // Student's homework submissions (fail-closed if studentId is absent)
+  const mySubmissions = studentId ? submissionsList.filter((s) => s.studentId === studentId) : [];
 
-  // Student's quiz submissions
-  const myQuizSubmissions = localQuizSubmissions.filter((s) => s.studentId === studentId);
+  // Student's quiz submissions (fail-closed if studentId is absent)
+  const myQuizSubmissions = studentId ? localQuizSubmissions.filter((s) => s.studentId === studentId) : [];
 
   // Calculate homework metrics
   const totalAssignments = homeworkList.length;
@@ -330,9 +329,9 @@ export function StudentHomeworkView({
                       <span>Hạn nộp: {hw.dueDate}</span>
                     </div>
 
-                    {hw.attachmentUrl && (
+                    {sanitizeExternalUrl(hw.attachmentUrl) && (
                       <a
-                        href={hw.attachmentUrl}
+                        href={sanitizeExternalUrl(hw.attachmentUrl)}
                         target="_blank"
                         rel="noreferrer"
                         className="flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-bold ml-auto"

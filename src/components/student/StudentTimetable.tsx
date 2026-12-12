@@ -13,7 +13,7 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { ScheduleEvent } from '@/types';
-import { cn, getSubjectColor } from '@/lib/utils';
+import { cn, getSubjectColor, getVietnameseDayLabel, sanitizeExternalUrl } from '@/lib/utils';
 import { useToast } from '../shared/ToastNotification';
 import { OnlineClassModal } from './OnlineClassModal';
 
@@ -25,12 +25,12 @@ interface StudentTimetableProps {
 
 export function StudentTimetable({
   events,
-  studentName = 'Nguyễn Minh Quân',
+  studentName = 'Học viên',
   studentId,
 }: StudentTimetableProps) {
   const { showToast } = useToast();
   const [onlineModalOpen, setOnlineModalOpen] = useState(false);
-  const [activeOnlineClass, setActiveOnlineClass] = useState<{ title: string; tutor: string; meetUrl?: string } | null>(null);
+  const [activeOnlineClass, setActiveOnlineClass] = useState<{ title: string; tutor: string; meetUrl?: string; event?: ScheduleEvent } | null>(null);
   const [dayFilter, setDayFilter] = useState<'all' | 'today' | number>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'cards'>('cards');
 
@@ -40,29 +40,22 @@ export function StudentTimetable({
     return d === 0 ? 7 : d;
   }, []);
 
-  const dayLabels = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
-  const todayLabel = dayLabels[currentDayOfWeek - 1];
+  const todayLabel = getVietnameseDayLabel(currentDayOfWeek);
 
-  // Dynamic filter for student events without hardcoding
+  // Strict student event scoping (fail-closed: never leak other students' classes)
   const studentEvents = React.useMemo(() => {
     if (!events || events.length === 0) return [];
+    const active = events.filter((ev) => ev.status !== 'cancelled');
+    if (studentId) {
+      return active.filter(
+        (ev) => Array.isArray(ev.studentIds) && ev.studentIds.includes(studentId)
+      );
+    }
     const cleanTarget = (studentName || '').toLowerCase().trim();
-    const filtered = events.filter((ev) => {
-      if (studentId && ev.studentIds && ev.studentIds.includes(studentId)) {
-        return true;
-      }
-      if (!ev.studentNames || ev.studentNames.length === 0) return true;
-      if (!cleanTarget) return true;
-      return ev.studentNames.some((name) => {
-        const cleanName = name.toLowerCase().trim();
-        return (
-          cleanName.includes(cleanTarget) ||
-          cleanTarget.includes(cleanName) ||
-          cleanName.split(' ').slice(-1)[0] === cleanTarget.split(' ').slice(-1)[0]
-        );
-      });
-    });
-    return filtered.length > 0 ? filtered : events;
+    if (!cleanTarget) return [];
+    return active.filter((ev) =>
+      (ev.studentNames || []).some((name) => name.toLowerCase().trim() === cleanTarget)
+    );
   }, [events, studentName, studentId]);
 
   const displayedEvents = React.useMemo(() => {
@@ -71,17 +64,29 @@ export function StudentTimetable({
     return studentEvents.filter((ev) => ev.dayOfWeek === dayFilter);
   }, [dayFilter, studentEvents, currentDayOfWeek]);
 
+  const nextUpcomingEvent = studentEvents[0] || null;
+  const totalWeeklyHours = React.useMemo(
+    () => studentEvents.reduce((sum, ev) => sum + (ev.durationHours || 0), 0),
+    [studentEvents]
+  );
+
   const handleJoinClass = (ev: ScheduleEvent) => {
     setActiveOnlineClass({
       title: ev.title,
       tutor: ev.tutorName,
-      meetUrl: ev.onlineMeetingUrl || 'https://meet.google.com/edu-math-12a',
+      meetUrl: sanitizeExternalUrl(ev.onlineMeetingUrl),
+      event: ev,
     });
     setOnlineModalOpen(true);
   };
 
   const handleViewDoc = (ev: ScheduleEvent) => {
-    showToast(`Mở tài liệu: "${ev.title} - Chuyên đề & Bài tập"`, 'info');
+    const safeDoc = sanitizeExternalUrl(ev.documentUrl);
+    if (safeDoc) {
+      window.open(safeDoc, '_blank', 'noopener,noreferrer');
+    } else {
+      showToast(`Buổi học "${ev.title}" chưa đính kèm tài liệu riêng.`, 'info');
+    }
   };
 
   return (
@@ -100,44 +105,49 @@ export function StudentTimetable({
               Chào {studentName}!
             </h1>
             <p className="text-xs sm:text-sm font-medium text-indigo-100 mt-1.5 flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping inline-block" />
-              <span>Lớp Toán Thầy Hoàng sẽ bắt đầu sau 30 phút (07:00 tại Phòng A101 & Meet).</span>
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block" />
+              <span>
+                {nextUpcomingEvent
+                  ? `Buổi tiếp theo: ${nextUpcomingEvent.title} (${nextUpcomingEvent.startTime} • ${nextUpcomingEvent.room})`
+                  : 'Hiện chưa có buổi học nào được xếp trong tuần này.'}
+              </span>
             </p>
           </div>
 
-          <button
-            onClick={() =>
-              handleJoinClass({
-                id: 'quick-join',
-                title: 'Toán 12 - Chuyên Đề Tích Phân & Giải Tích',
-                tutorName: 'Thầy Trần Huy Hoàng',
-              } as any)
-            }
-            className="px-5 py-3 rounded-2xl bg-white hover:bg-slate-50 text-indigo-950 text-xs font-black flex items-center gap-2 shadow-md hover:shadow-xl transition-all self-start md:self-auto group"
-          >
-            <Video className="w-4 h-4 text-indigo-600" />
-            <span>Vào phòng học Online ngay</span>
-            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform text-indigo-600" />
-          </button>
+          {nextUpcomingEvent && (
+            <button
+              type="button"
+              onClick={() => handleJoinClass(nextUpcomingEvent)}
+              className="px-5 py-3 rounded-2xl bg-white hover:bg-slate-50 text-indigo-950 text-xs font-black flex items-center gap-2 shadow-md hover:shadow-xl transition-all self-start md:self-auto group"
+            >
+              <Video className="w-4 h-4 text-indigo-600" />
+              <span>Vào phòng học Online ngay</span>
+              <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform text-indigo-600" />
+            </button>
+          )}
         </div>
 
-        {/* Quick KPI stats in header with glassmorphism */}
+        {/* Quick KPI stats computed from actual student events */}
         <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-white/20 text-white">
           <div className="bg-white/15 backdrop-blur-md p-3.5 rounded-2xl border border-white/20 shadow-sm">
-            <span className="text-[11px] font-medium text-sky-200 block">Tiết học tuần này</span>
-            <span className="text-xl font-black text-white mt-0.5 block">5 buổi</span>
+            <span className="text-[11px] font-medium text-sky-200 block">Buổi học được xếp</span>
+            <span className="text-xl font-black text-white mt-0.5 block">{studentEvents.length} buổi</span>
           </div>
           <div className="bg-white/15 backdrop-blur-md p-3.5 rounded-2xl border border-white/20 shadow-sm">
-            <span className="text-[11px] font-medium text-sky-200 block">Bài tập hoàn thành</span>
-            <span className="text-xl font-black text-white mt-0.5 block">9/10 bài</span>
+            <span className="text-[11px] font-medium text-sky-200 block">Tổng thời lượng</span>
+            <span className="text-xl font-black text-white mt-0.5 block">{totalWeeklyHours} giờ</span>
           </div>
           <div className="bg-white/15 backdrop-blur-md p-3.5 rounded-2xl border border-white/20 shadow-sm">
-            <span className="text-[11px] font-medium text-sky-200 block">Điểm trung bình</span>
-            <span className="text-xl font-black text-amber-300 mt-0.5 block">9.2 / 10 ★</span>
+            <span className="text-[11px] font-medium text-sky-200 block">Lớp hôm nay</span>
+            <span className="text-xl font-black text-amber-300 mt-0.5 block">
+              {studentEvents.filter((ev) => ev.dayOfWeek === currentDayOfWeek).length} ca
+            </span>
           </div>
           <div className="bg-white/15 backdrop-blur-md p-3.5 rounded-2xl border border-white/20 shadow-sm">
-            <span className="text-[11px] font-medium text-sky-200 block">Chuyên cần</span>
-            <span className="text-xl font-black text-emerald-300 mt-0.5 block">98%</span>
+            <span className="text-[11px] font-medium text-sky-200 block">Học trực tuyến</span>
+            <span className="text-xl font-black text-emerald-300 mt-0.5 block">
+              {studentEvents.filter((ev) => Boolean(ev.onlineMeetingUrl)).length} ca
+            </span>
           </div>
         </div>
 
@@ -305,9 +315,13 @@ export function StudentTimetable({
         {/* VIEW MODE 2: CARDS GRID */}
         {viewMode === 'cards' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mt-6">
+          {displayedEvents.length === 0 && (
+            <div className="col-span-full py-12 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-slate-100">
+              Không có buổi học nào trong bộ lọc hiện tại.
+            </div>
+          )}
           {displayedEvents.map((ev) => {
             const colors = getSubjectColor(ev.subject);
-            const dayLabels = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ Nhật'];
             return (
               <div
                 key={ev.id}
@@ -321,7 +335,7 @@ export function StudentTimetable({
                   {/* Top Badge & Time */}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/80 backdrop-blur-sm text-slate-800 border border-current/10">
-                      {dayLabels[ev.dayOfWeek - 1]}
+                      {getVietnameseDayLabel(ev.dayOfWeek)}
                     </span>
                     <span className="text-xs font-bold text-slate-700 flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
@@ -378,6 +392,8 @@ export function StudentTimetable({
         classTitle={activeOnlineClass?.title}
         tutorName={activeOnlineClass?.tutor}
         meetUrl={activeOnlineClass?.meetUrl}
+        event={activeOnlineClass?.event || null}
+        currentUserName={studentName}
       />
     </div>
   );

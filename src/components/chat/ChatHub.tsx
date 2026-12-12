@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   MessageSquare,
   Send,
@@ -28,17 +29,25 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { Conversation, ChatMessage, UserRole, AuthUser } from '@/types';
-import { cn } from '@/lib/utils';
+import { cn, sanitizeExternalUrl } from '@/lib/utils';
+
+export interface ChatParticipantOption {
+  id: string;
+  name: string;
+  role: string;
+}
 
 interface ChatHubProps {
   conversations: Conversation[];
   messages: ChatMessage[];
   currentUser: AuthUser | null;
   currentRole: UserRole;
-  onSendMessage: (conversationId: string, content: string, attachmentUrl?: string, attachmentName?: string) => void;
-  onCreateConversation?: (title: string, type: Conversation['type'], participantIds: string[]) => void;
+  initialConversationId?: string;
+  availableParticipants?: ChatParticipantOption[];
+  onSendMessage: (conversationId: string, content: string, attachmentUrl?: string, attachmentName?: string) => void | Promise<void>;
+  onCreateConversation?: (title: string, type: Conversation['type'], participantIds: string[]) => void | Conversation | null | Promise<Conversation | null | void>;
   onMarkConversationAsRead: (conversationId: string) => void;
-  onUpdateConversation?: (updated: Conversation) => void;
+  onUpdateConversation?: (updated: Conversation) => void | Promise<void>;
 }
 
 export const ChatHub: React.FC<ChatHubProps> = ({
@@ -46,13 +55,15 @@ export const ChatHub: React.FC<ChatHubProps> = ({
   messages,
   currentUser,
   currentRole,
+  initialConversationId,
+  availableParticipants = [],
   onSendMessage,
   onCreateConversation,
   onMarkConversationAsRead,
   onUpdateConversation,
 }) => {
   const [selectedConversationId, setSelectedConversationId] = useState<string>(
-    conversations[0]?.id || 'conv-support'
+    initialConversationId || conversations[0]?.id || 'conv-support'
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<string>('all');
@@ -63,11 +74,29 @@ export const ChatHub: React.FC<ChatHubProps> = ({
   const [isNewConvOpen, setIsNewConvOpen] = useState(false);
   const [newConvTitle, setNewConvTitle] = useState('');
   const [newConvType, setNewConvType] = useState<Conversation['type']>('direct');
+  const [selectedParticipantIds, setSelectedParticipantIds] = useState<string[]>([]);
   const [showMobileChat, setShowMobileChat] = useState(false);
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [announcementInput, setAnnouncementInput] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const onMarkReadRef = useRef(onMarkConversationAsRead);
+  onMarkReadRef.current = onMarkConversationAsRead;
+  const appliedInitialIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      initialConversationId &&
+      appliedInitialIdRef.current !== initialConversationId &&
+      conversations.some((c) => c.id === initialConversationId)
+    ) {
+      appliedInitialIdRef.current = initialConversationId;
+      setSelectedConversationId(initialConversationId);
+      setShowMobileChat(true);
+    }
+  }, [initialConversationId, conversations]);
 
   // Active conversation
   const activeConversation = useMemo(() => {
@@ -85,14 +114,26 @@ export const ChatHub: React.FC<ChatHubProps> = ({
     if (messagesContainerRef.current) {
       messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
     }
-  }, [currentMessages]);
+  }, [currentMessages.length, activeConversation?.id]);
 
-  // Mark as read when entering conversation
+  // Mark as read only when the active conversation actually has unread messages
   useEffect(() => {
-    if (activeConversation) {
-      onMarkConversationAsRead(activeConversation.id);
+    if (activeConversation && (activeConversation.unreadCount || 0) > 0) {
+      onMarkReadRef.current(activeConversation.id);
     }
-  }, [activeConversation?.id, onMarkConversationAsRead]);
+  }, [activeConversation?.id, activeConversation?.unreadCount]);
+
+  useEffect(() => {
+    if (!isNewConvOpen && !isPinModalOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsNewConvOpen(false);
+        setIsPinModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isNewConvOpen, isPinModalOpen]);
 
   // Filtered conversations
   const filteredConversations = useMemo(() => {
@@ -113,21 +154,35 @@ export const ChatHub: React.FC<ChatHubProps> = ({
   }, [conversations, filterType, searchQuery]);
 
   // Handle Send Message
-  const handleSend = (e?: React.FormEvent) => {
+  const handleSend = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!inputText.trim() && !attachmentUrl.trim()) return;
+    if (isSending) return;
+
+    const rawAttach = attachmentUrl.trim();
+    const safeAttach = rawAttach ? sanitizeExternalUrl(rawAttach) : undefined;
+    if (rawAttach && !safeAttach) {
+      setAttachmentError('Liên kết đính kèm phải bắt đầu bằng https:// hoặc http://.');
+      return;
+    }
+    setAttachmentError(null);
+    if (!inputText.trim() && !safeAttach) return;
 
     if (activeConversation) {
-      onSendMessage(
-        activeConversation.id,
-        inputText.trim(),
-        attachmentUrl.trim() || undefined,
-        attachmentName.trim() || undefined
-      );
-      setInputText('');
-      setAttachmentUrl('');
-      setAttachmentName('');
-      setIsAttachOpen(false);
+      setIsSending(true);
+      try {
+        await onSendMessage(
+          activeConversation.id,
+          inputText.trim(),
+          safeAttach,
+          attachmentName.trim() || undefined
+        );
+        setInputText('');
+        setAttachmentUrl('');
+        setAttachmentName('');
+        setIsAttachOpen(false);
+      } finally {
+        setIsSending(false);
+      }
     }
   };
 
@@ -182,7 +237,7 @@ export const ChatHub: React.FC<ChatHubProps> = ({
     const meetUrl = `https://meet.google.com/${randomRoom}`;
     onSendMessage(
       activeConversation.id,
-      `🎥 Phòng học Google Meet trực tuyến đã sẵn sàng: ${meetUrl}. Kính mời quý phụ huynh và các em học sinh tham gia lớp học ngay!`
+      `Phòng học Google Meet trực tuyến đã sẵn sàng: ${meetUrl}. Mời phụ huynh và học sinh tham gia lớp học.`
     );
   };
 
@@ -220,62 +275,57 @@ export const ChatHub: React.FC<ChatHubProps> = ({
   const getRoleBadge = (role: UserRole) => {
     switch (role) {
       case 'admin':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white">Học Vụ</span>;
+        return <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#0F172A] text-white">Học vụ</span>;
       case 'tutor':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">Giảng Viên</span>;
+        return <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#F1F5F9] text-[#0F172A] border border-[#E2E8F0]">Giảng viên</span>;
       case 'parent':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700">Phụ Huynh</span>;
+        return <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]">Phụ huynh</span>;
       case 'student':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">Học Viên</span>;
+        return <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#FFF1F2] text-[#DC2626]">Học viên</span>;
     }
   };
 
   return (
-    <div className="bg-white rounded-3xl border border-slate-200/80 shadow-soft overflow-hidden h-[calc(100vh-140px)] min-h-[560px] max-h-[780px] flex flex-col md:flex-row w-full max-w-full min-w-0">
-      {/* ============================================================== */}
-      {/* LEFT COLUMN: CONVERSATION LIST & CHANNELS                      */}
-      {/* ============================================================== */}
+    <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-soft overflow-hidden h-[calc(100vh-140px)] min-h-[560px] max-h-[780px] flex flex-col md:flex-row w-full max-w-full min-w-0">
+      {/* LEFT COLUMN: CONVERSATION LIST */}
       <div
         className={cn(
-          "w-full md:w-72 lg:w-80 border-r border-slate-100 flex flex-col shrink-0 bg-slate-50/50 min-w-0 overflow-hidden h-full",
+          "w-full md:w-72 lg:w-80 border-r border-[#E2E8F0] flex flex-col shrink-0 bg-[#F8FAFC] min-w-0 overflow-hidden h-full",
           showMobileChat ? "hidden md:flex" : "flex"
         )}
       >
-        {/* Header */}
-        <div className="p-4 border-b border-slate-100 bg-white shrink-0">
+        <div className="p-4 border-b border-[#E2E8F0] bg-white shrink-0">
           <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold shrink-0">
-                <MessageSquare className="w-4 h-4 text-amber-300" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-[#DC2626] text-white flex items-center justify-center shrink-0">
+                <MessageSquare className="w-4 h-4" strokeWidth={1.75} />
               </div>
-              <h3 className="font-bold text-slate-900 text-base truncate">Hộp Thư & Liên Lạc</h3>
+              <h3 className="font-bold text-[#0F172A] text-[15px] truncate">Hộp thư &amp; liên lạc</h3>
             </div>
             {onCreateConversation && (
               <button
                 type="button"
                 onClick={() => setIsNewConvOpen(true)}
-                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 hover:text-slate-900 transition-colors shrink-0"
+                className="w-8 h-8 rounded-lg hover:bg-[#F1F5F9] text-[#475569] hover:text-[#0F172A] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 title="Tạo hội thoại mới"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4" strokeWidth={1.75} />
               </button>
             )}
           </div>
 
-          {/* Search Box */}
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm kiếm người liên hệ, lớp học..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-100 border-none text-xs focus:ring-2 focus:ring-slate-900/10 focus:outline-none"
+              placeholder="Tìm liên hệ hoặc lớp học"
+              className="w-full h-9 pl-9 pr-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:ring-2 focus:ring-[#DC2626]/20 focus:border-[#DC2626] focus:outline-none transition-colors"
             />
           </div>
 
-          {/* Filter Pills */}
-          <div className="flex items-center gap-1.5 mt-2.5 overflow-x-auto pb-1 min-w-0">
+          <div className="flex items-center gap-1.5 mt-2.5 overflow-x-auto pb-0.5 min-w-0">
             {[
               { id: 'all', label: 'Tất cả' },
               { id: 'support', label: 'Học vụ' },
@@ -284,12 +334,13 @@ export const ChatHub: React.FC<ChatHubProps> = ({
             ].map((f) => (
               <button
                 key={f.id}
+                type="button"
                 onClick={() => setFilterType(f.id)}
                 className={cn(
-                  "px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all whitespace-nowrap shrink-0",
+                  "h-7 px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 border cursor-pointer",
                   filterType === f.id
-                    ? "bg-slate-900 text-white shadow-soft"
-                    : "bg-white text-slate-600 hover:bg-slate-200/60 border border-slate-200/60"
+                    ? "bg-[#0F172A] text-white border-[#0F172A]"
+                    : "bg-white text-[#475569] hover:bg-[#F1F5F9] border-[#E2E8F0]"
                 )}
               >
                 {f.label}
@@ -298,10 +349,9 @@ export const ChatHub: React.FC<ChatHubProps> = ({
           </div>
         </div>
 
-        {/* Conversation List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100/80 min-w-0">
+        <div className="flex-1 overflow-y-auto divide-y divide-[#F1F5F9] min-w-0">
           {filteredConversations.length === 0 ? (
-            <div className="p-8 text-center text-slate-400 text-xs">
+            <div className="p-8 text-center text-[#64748B] text-xs">
               Không tìm thấy cuộc trò chuyện nào
             </div>
           ) : (
@@ -310,13 +360,14 @@ export const ChatHub: React.FC<ChatHubProps> = ({
               return (
                 <button
                   key={conv.id}
+                  type="button"
                   onClick={() => {
                     setSelectedConversationId(conv.id);
                     setShowMobileChat(true);
                   }}
                   className={cn(
-                    "w-full p-3.5 text-left flex items-start gap-3 transition-colors relative min-w-0",
-                    isSelected ? "bg-white border-l-4 border-slate-900 shadow-sm" : "hover:bg-slate-100/60"
+                    "w-full p-3.5 text-left flex items-start gap-3 transition-colors relative min-w-0 cursor-pointer",
+                    isSelected ? "bg-white border-l-[3px] border-l-[#DC2626]" : "hover:bg-white/70 border-l-[3px] border-l-transparent"
                   )}
                 >
                   <div className="relative shrink-0">
@@ -324,41 +375,40 @@ export const ChatHub: React.FC<ChatHubProps> = ({
                     <img
                       src={conv.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'}
                       alt={conv.title}
-                      className="w-10 h-10 rounded-2xl object-cover border border-slate-200"
+                      className="w-9 h-9 rounded-lg object-cover border border-[#E2E8F0]"
                     />
-                    <span className="w-3 h-3 rounded-full bg-emerald-500 border-2 border-white absolute -bottom-0.5 -right-0.5" />
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1 mb-0.5">
-                      <h4 className="text-xs font-bold text-slate-900 truncate">
+                    <div className="flex items-center justify-between gap-2 mb-0.5">
+                      <h4 className="text-[13px] font-semibold text-[#0F172A] truncate">
                         {conv.title}
                       </h4>
                       {conv.lastMessageTime && (
-                        <span className="text-[10px] text-slate-400 shrink-0">
+                        <span className="text-[11px] font-mono text-[#64748B] shrink-0">
                           {conv.lastMessageTime}
                         </span>
                       )}
                     </div>
 
-                    <p className="text-[11px] text-slate-500 truncate leading-snug">
+                    <p className="text-xs text-[#64748B] truncate leading-snug">
                       {conv.lastMessage || 'Bắt đầu cuộc trò chuyện mới'}
                     </p>
 
                     <div className="flex items-center justify-between mt-1.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-[#64748B]">
                           {conv.type === 'support' ? 'Hỗ trợ' : conv.type === 'group' ? 'Lớp học' : 'Cá nhân'}
                         </span>
                         {conv.type === 'support' && (
                           <span
                             className={cn(
-                              "px-1.5 py-0.2 rounded text-[9px] font-bold",
+                              "px-1.5 py-0.5 rounded text-[10px] font-semibold",
                               conv.ticketStatus === 'resolved'
-                                ? "bg-emerald-100 text-emerald-800"
+                                ? "bg-[#F0FDF4] text-[#16A34A]"
                                 : conv.ticketStatus === 'in_progress'
-                                ? "bg-blue-100 text-blue-800"
-                                : "bg-amber-100 text-amber-800"
+                                ? "bg-[#F1F5F9] text-[#0F172A]"
+                                : "bg-[#FFF1F2] text-[#DC2626]"
                             )}
                           >
                             {conv.ticketStatus === 'resolved'
@@ -370,7 +420,7 @@ export const ChatHub: React.FC<ChatHubProps> = ({
                         )}
                       </div>
                       {conv.unreadCount && conv.unreadCount > 0 ? (
-                        <span className="w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                        <span className="min-w-[18px] h-[18px] px-1 rounded bg-[#DC2626] text-white text-[10px] font-mono tabular flex items-center justify-center">
                           {conv.unreadCount}
                         </span>
                       ) : null}
@@ -418,79 +468,73 @@ export const ChatHub: React.FC<ChatHubProps> = ({
                       <Pin className="w-3 h-3 text-amber-500 fill-amber-400 rotate-45 shrink-0" />
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5 truncate">
-                    <span className="flex items-center gap-1 text-emerald-600 font-medium shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      Đang hoạt động
-                    </span>
-                    <span>•</span>
-                    <span className="truncate">{activeConversation.participants.length} thành viên tham gia</span>
+                  <div className="flex items-center gap-2 text-xs text-[#737373] mt-0.5 truncate">
+                    <span className="truncate">{(activeConversation.participants || []).length} thành viên</span>
                   </div>
                 </div>
               </div>
 
               {/* Action Buttons & Status */}
               <div className="flex items-center gap-2 shrink-0">
-                {/* Support Ticket Status Control */}
                 {activeConversation.type === 'support' && (
                   <>
                     {currentRole === 'admin' ? (
-                      <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-full px-3 py-1 text-xs">
-                        <span className="text-[10px] font-bold text-slate-500 hidden sm:inline uppercase">Trạng thái:</span>
+                      <div className="flex items-center gap-1.5 bg-[#FAFAFA] border border-[#171717]/10 rounded-lg px-2.5 h-8 text-xs">
+                        <span className="text-xs text-[#737373] hidden sm:inline">Trạng thái:</span>
                         <select
                           value={activeConversation.ticketStatus || 'in_progress'}
                           onChange={(e) => handleUpdateTicketStatus(e.target.value as any)}
-                          className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
+                          className="bg-transparent text-xs font-medium text-[#171717] focus:outline-none cursor-pointer"
                         >
-                          <option value="open">⏳ Chờ tiếp nhận</option>
-                          <option value="in_progress">● Đang xử lý</option>
-                          <option value="resolved">✓ Đã giải quyết</option>
+                          <option value="open">Chờ tiếp nhận</option>
+                          <option value="in_progress">Đang xử lý</option>
+                          <option value="resolved">Đã giải quyết</option>
                         </select>
                       </div>
                     ) : (
                       <span
                         className={cn(
-                          "px-2.5 py-1 rounded-full text-xs font-bold border",
+                          "px-2.5 py-1 rounded-md text-xs font-medium border",
                           activeConversation.ticketStatus === 'resolved'
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            ? "bg-[#F0FDF4] text-[#16A34A] border-[#BBF7D0]"
                             : activeConversation.ticketStatus === 'in_progress'
-                            ? "bg-blue-50 text-blue-700 border-blue-200"
-                            : "bg-amber-50 text-amber-700 border-amber-200"
+                            ? "bg-[#F1F5F9] text-[#0F172A] border-[#E2E8F0]"
+                            : "bg-[#FFF1F2] text-[#DC2626] border-[#FECDD3]"
                         )}
                       >
                         {activeConversation.ticketStatus === 'resolved'
-                          ? '✓ Đã giải quyết'
+                          ? 'Đã giải quyết'
                           : activeConversation.ticketStatus === 'in_progress'
-                          ? '● Đang xử lý'
-                          : '⏳ Chờ tiếp nhận'}
+                          ? 'Đang xử lý'
+                          : 'Chờ tiếp nhận'}
                       </span>
                     )}
                   </>
                 )}
 
-                {/* Group Pin Announcement Button */}
                 {activeConversation.type === 'group' && (currentRole === 'admin' || currentRole === 'tutor') && (
                   <button
                     type="button"
                     onClick={() => setIsPinModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold border border-amber-200 transition-colors shrink-0"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#F4F4F5] hover:bg-[#E5E5E5] text-[#171717] text-xs font-medium transition-colors shrink-0"
                     title="Ghim thông báo lớp học"
                   >
-                    <Pin className="w-3.5 h-3.5 rotate-45" />
+                    <Pin className="w-3.5 h-3.5 text-[#525252]" strokeWidth={1.5} />
                     <span className="hidden sm:inline">Ghim thông báo</span>
                   </button>
                 )}
 
-                {/* 1-Click Send Meet Link to Chat */}
-                <button
-                  type="button"
-                  onClick={handleQuickSendMeet}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition-colors shrink-0"
-                  title="Tạo phòng Google Meet và gửi vào chat"
-                >
-                  <Video className="w-3.5 h-3.5 text-amber-300" />
-                  <span className="hidden sm:inline">Gửi link Meet</span>
-                </button>
+                {(currentRole === 'admin' || currentRole === 'tutor') && (
+                  <button
+                    type="button"
+                    onClick={handleQuickSendMeet}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg btn-accent text-xs font-medium shrink-0"
+                    title="Tạo phòng Google Meet và gửi vào chat"
+                  >
+                    <Video className="w-3.5 h-3.5" strokeWidth={1.5} />
+                    <span className="hidden sm:inline">Gửi link Meet</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -530,10 +574,21 @@ export const ChatHub: React.FC<ChatHubProps> = ({
                 </span>
               </div>
 
-              {currentMessages.map((msg) => {
-                const isMe =
-                  (currentUser && msg.senderId === currentUser.id) ||
-                  (currentUser && msg.senderRole === currentUser.role);
+              {currentMessages.length === 0 ? (
+                <div className="py-12 flex flex-col items-center justify-center text-center space-y-2 text-slate-400">
+                  <div className="w-11 h-11 rounded-2xl bg-orange-50 text-orange-500 flex items-center justify-center border border-orange-100">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
+                  <p className="text-xs font-bold text-slate-700">Chưa có tin nhắn nào trong kênh này</p>
+                  <p className="text-[11px] text-slate-400 max-w-xs">
+                    Hãy nhập tin nhắn hoặc chọn mẫu câu nhanh bên dưới để bắt đầu trao đổi.
+                  </p>
+                </div>
+              ) : currentMessages.map((msg) => {
+                const isMe = Boolean(currentUser && msg.senderId === currentUser.id);
+                const rawMeetMatch = msg.content.match(/https?:\/\/meet\.google\.com\/[^\s]+/)?.[0];
+                const safeMeetHref = sanitizeExternalUrl(rawMeetMatch);
+                const safeAttachmentHref = sanitizeExternalUrl(msg.attachmentUrl);
 
                 return (
                   <div
@@ -559,72 +614,84 @@ export const ChatHub: React.FC<ChatHubProps> = ({
 
                       <div
                         className={cn(
-                          "p-3.5 rounded-2xl text-xs leading-relaxed shadow-sm",
+                          "p-3.5 rounded-xl text-[13px] leading-relaxed",
                           isMe
-                            ? "bg-slate-900 text-white rounded-tr-none"
-                            : "bg-white text-slate-800 border border-slate-200/80 rounded-tl-none"
+                            ? "bg-[#DC2626] text-white rounded-tr-sm"
+                            : "bg-white text-[#0F172A] border border-[#E2E8F0] rounded-tl-sm"
                         )}
                       >
                         <p className="whitespace-pre-wrap">{msg.content}</p>
 
                         {/* Interactive Google Meet Room Card */}
-                        {msg.content.includes('meet.google.com') && (
+                        {safeMeetHref && (
                           <div
                             className={cn(
-                              "mt-2.5 p-3 rounded-xl border flex items-center justify-between gap-3",
+                              "mt-2.5 p-3 rounded-lg border flex items-center justify-between gap-3",
                               isMe
-                                ? "bg-slate-800/90 border-slate-700 text-slate-100"
-                                : "bg-indigo-50/90 border-indigo-200 text-slate-900"
+                                ? "bg-black/15 border-white/20 text-white"
+                                : "bg-[#FAFAFA] border-[#171717]/10 text-[#171717]"
                             )}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                                <Video className="w-4 h-4 text-amber-300" />
+                              <div
+                                className={cn(
+                                  "w-8 h-8 rounded-lg flex items-center justify-center shrink-0",
+                                  isMe
+                                    ? "bg-white/15 text-white"
+                                    : "bg-[#171717] text-white"
+                                )}
+                              >
+                                <Video className="w-4 h-4" strokeWidth={1.5} />
                               </div>
                               <div className="min-w-0">
-                                <span className={cn("text-xs font-bold block truncate", isMe ? "text-white" : "text-slate-900")}>
-                                  Phòng Học Trực Tuyến Google Meet
+                                <span className={cn("text-xs font-medium block truncate", isMe ? "text-white" : "text-[#171717]")}>
+                                  Phòng học trực tuyến Google Meet
                                 </span>
-                                <span className={cn("text-[10px] block truncate", isMe ? "text-slate-300" : "text-indigo-700 font-medium")}>
-                                  Đang phát sóng • Bấm để vào lớp
+                                <span className={cn("text-[11px] block truncate", isMe ? "text-white/80" : "text-[#737373]")}>
+                                  Bấm để mở phòng học
                                 </span>
                               </div>
                             </div>
                             <a
-                              href={msg.content.match(/https?:\/\/meet\.google\.com\/[^\s]+/)?.[0] || 'https://meet.google.com'}
+                              href={safeMeetHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 transition-colors shadow-sm flex items-center gap-1"
+                              className={cn(
+                                "h-8 px-3 rounded-lg text-xs font-medium shrink-0 transition-colors inline-flex items-center gap-1",
+                                isMe
+                                  ? "bg-white text-[#171717] hover:bg-neutral-100"
+                                  : "btn-accent"
+                              )}
                             >
                               <span>Vào lớp</span>
-                              <ExternalLink className="w-3 h-3" />
+                              <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
                             </a>
                           </div>
                         )}
 
                         {/* Attachment Preview Card */}
-                        {msg.attachmentUrl && (
+                        {safeAttachmentHref && (
                           <div
                             className={cn(
-                              "mt-2.5 p-2 rounded-xl border flex items-center justify-between gap-2",
+                              "mt-2.5 p-2 rounded-lg border flex items-center justify-between gap-2",
                               isMe
-                                ? "bg-slate-800/80 border-slate-700 text-slate-200"
-                                : "bg-slate-50 border-slate-200 text-slate-700"
+                                ? "bg-black/15 border-white/20 text-white"
+                                : "bg-[#FAFAFA] border-[#171717]/10 text-[#525252]"
                             )}
                           >
                             <div className="flex items-center gap-2 truncate">
-                              <FileText className="w-4 h-4 text-amber-400 shrink-0" />
-                              <span className="text-[11px] font-medium truncate">
+                              <FileText className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+                              <span className="text-xs font-medium truncate">
                                 {msg.attachmentName || 'Tài liệu đính kèm'}
                               </span>
                             </div>
                             <a
-                              href={msg.attachmentUrl}
+                              href={safeAttachmentHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="p-1 hover:text-white rounded-lg transition-colors shrink-0"
+                              className="p-1 rounded transition-colors shrink-0 hover:opacity-80"
                             >
-                              <ExternalLink className="w-3.5 h-3.5" />
+                              <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
                             </a>
                           </div>
                         )}
@@ -636,17 +703,14 @@ export const ChatHub: React.FC<ChatHubProps> = ({
             </div>
 
             {/* Quick Templates Bar */}
-            <div className="px-4 py-2 bg-white border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto min-w-0 w-full shrink-0">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-amber-500" />
-                Mẫu nhanh:
-              </span>
+            <div className="px-4 py-2 bg-white border-t border-[#171717]/[0.08] flex items-center gap-1.5 overflow-x-auto min-w-0 w-full shrink-0">
+              <span className="text-xs text-[#737373] shrink-0">Mẫu nhanh:</span>
               {quickTemplates.map((template, idx) => (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => setInputText(template)}
-                  className="px-2.5 py-1 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900 text-[11px] font-medium border border-slate-200/80 whitespace-nowrap shrink-0 transition-colors"
+                  className="h-7 px-2.5 rounded-md bg-[#FAFAFA] hover:bg-[#F4F4F5] text-[#525252] hover:text-[#171717] text-xs border border-[#171717]/10 whitespace-nowrap shrink-0 transition-colors"
                 >
                   {template}
                 </button>
@@ -655,29 +719,40 @@ export const ChatHub: React.FC<ChatHubProps> = ({
 
             {/* Attachment Input Overlay (if opened) */}
             {isAttachOpen && (
-              <div className="p-3 bg-amber-50/70 border-t border-amber-200/60 flex items-center gap-2 animate-in fade-in min-w-0 w-full shrink-0">
-                <Paperclip className="w-4 h-4 text-amber-600 shrink-0" />
-                <input
-                  type="text"
-                  value={attachmentName}
-                  onChange={(e) => setAttachmentName(e.target.value)}
-                  placeholder="Tên tài liệu / đề thi..."
-                  className="w-1/3 min-w-0 px-3 py-1.5 rounded-xl bg-white border border-amber-200 text-xs"
-                />
-                <input
-                  type="url"
-                  value={attachmentUrl}
-                  onChange={(e) => setAttachmentUrl(e.target.value)}
-                  placeholder="Đường dẫn Google Drive / Slide / Meet..."
-                  className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white border border-amber-200 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => setIsAttachOpen(false)}
-                  className="p-1 text-slate-400 hover:text-slate-600 shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+              <div className="p-3 bg-amber-50/70 border-t border-amber-200/60 space-y-1.5 animate-in fade-in min-w-0 w-full shrink-0">
+                <div className="flex items-center gap-2">
+                  <Paperclip className="w-4 h-4 text-amber-600 shrink-0" />
+                  <input
+                    type="text"
+                    value={attachmentName}
+                    onChange={(e) => setAttachmentName(e.target.value)}
+                    placeholder="Tên tài liệu / đề thi..."
+                    className="w-1/3 min-w-0 px-3 py-1.5 rounded-xl bg-white border border-amber-200 text-xs"
+                  />
+                  <input
+                    type="url"
+                    value={attachmentUrl}
+                    onChange={(e) => {
+                      setAttachmentUrl(e.target.value);
+                      if (attachmentError) setAttachmentError(null);
+                    }}
+                    placeholder="Đường dẫn https:// (Google Drive, Slide, Meet...)"
+                    className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white border border-amber-200 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAttachOpen(false);
+                      setAttachmentError(null);
+                    }}
+                    className="p-1 text-slate-400 hover:text-slate-600 shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                {attachmentError && (
+                  <p className="text-[11px] font-semibold text-rose-600 pl-6">{attachmentError}</p>
+                )}
               </div>
             )}
 
@@ -701,16 +776,16 @@ export const ChatHub: React.FC<ChatHubProps> = ({
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Nhập nội dung tin nhắn trao đổi (nhấn Enter để gửi)..."
-                className="flex-1 min-w-0 px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 focus:outline-none transition-all"
+                placeholder="Nhập nội dung tin nhắn (nhấn Enter để gửi)"
+                className="flex-1 min-w-0 h-10 px-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] focus:bg-white focus:ring-2 focus:ring-[#DC2626]/20 focus:border-[#DC2626] focus:outline-none transition-colors"
               />
 
               <button
                 type="submit"
-                disabled={!inputText.trim() && !attachmentUrl.trim()}
-                className="p-2.5 rounded-2xl bg-slate-900 hover:bg-black disabled:bg-slate-200 text-white disabled:text-slate-400 transition-all shadow-soft active:scale-95 shrink-0"
+                disabled={isSending || (!inputText.trim() && !attachmentUrl.trim())}
+                className="w-10 h-10 rounded-xl btn-accent disabled:bg-slate-200 disabled:border-slate-200 text-white disabled:text-slate-400 flex items-center justify-center shrink-0 cursor-pointer"
               >
-                <Send className="w-4 h-4" />
+                <Send className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </form>
           </>
@@ -728,124 +803,201 @@ export const ChatHub: React.FC<ChatHubProps> = ({
       </div>
 
       {/* New Conversation Modal */}
-      {isNewConvOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">Tạo Kênh Trao Đổi Mới</h3>
-              <button
-                type="button"
-                onClick={() => setIsNewConvOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Tên kênh trao đổi</label>
-                <input
-                  type="text"
-                  value={newConvTitle}
-                  onChange={(e) => setNewConvTitle(e.target.value)}
-                  placeholder="Ví dụ: Lớp Ôn Thi THPT Quốc Gia - Tổ Toán"
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Loại hội thoại</label>
-                <select
-                  value={newConvType}
-                  onChange={(e) => setNewConvType(e.target.value as Conversation['type'])}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
-                >
-                  <option value="direct">Trao đổi cá nhân 1:1</option>
-                  <option value="group">Nhóm lớp học / Nhóm chuyên môn</option>
-                  <option value="support">Kênh hỗ trợ học vụ</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-3">
-              <button
-                type="button"
-                onClick={() => setIsNewConvOpen(false)}
-                className="px-4 py-2 rounded-full border border-slate-200 text-xs font-semibold text-slate-600"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (newConvTitle.trim() && onCreateConversation) {
-                    onCreateConversation(newConvTitle.trim(), newConvType, ['admin-1', 'stu-1']);
-                    setIsNewConvOpen(false);
-                    setNewConvTitle('');
-                  }
-                }}
-                className="px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-bold shadow-soft"
-              >
-                Tạo Ngay
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Pinned Announcement Modal */}
-      {isPinModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-float border border-slate-100 space-y-4 animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Pin className="w-5 h-5 text-amber-500 rotate-45" />
-                <h3 className="font-bold text-slate-900 text-sm">Ghim Thông Báo Quan Trọng</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsPinModalOpen(false)}
-                className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handlePinAnnouncement} className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nội dung thông báo cần ghim cho cả lớp:
-                </label>
-                <textarea
-                  rows={4}
-                  required
-                  value={announcementInput}
-                  onChange={(e) => setAnnouncementInput(e.target.value)}
-                  placeholder="Ví dụ: Lịch thi thử THPT Quốc Gia tổ chức vào 8:00 sáng Chủ Nhật. Cả lớp ôn kỹ chuyên đề Oxyz và Tích phân nhé!"
-                  className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900/10"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
+      {isNewConvOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Tạo kênh trao đổi mới"
+            onClick={() => setIsNewConvOpen(false)}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-orange-100 space-y-4"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h3 className="font-bold text-slate-900 text-base">Tạo Kênh Trao Đổi Mới</h3>
                 <button
                   type="button"
-                  onClick={() => setIsPinModalOpen(false)}
+                  onClick={() => setIsNewConvOpen(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tên kênh trao đổi</label>
+                  <input
+                    type="text"
+                    value={newConvTitle}
+                    onChange={(e) => setNewConvTitle(e.target.value)}
+                    placeholder="Ví dụ: Lớp Ôn Thi THPT Quốc Gia - Tổ Toán"
+                    className="w-full px-3.5 py-2 rounded-xl bg-orange-50/40 border border-orange-200/80 text-xs focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Loại hội thoại</label>
+                  <select
+                    value={newConvType}
+                    onChange={(e) => setNewConvType(e.target.value as Conversation['type'])}
+                    className="w-full px-3 py-2 rounded-xl bg-orange-50/40 border border-orange-200/80 text-xs focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400 focus:outline-none"
+                  >
+                    <option value="direct">Trao đổi cá nhân 1:1</option>
+                    <option value="group">Nhóm lớp học / Nhóm chuyên môn</option>
+                    <option value="support">Kênh hỗ trợ học vụ</option>
+                  </select>
+                </div>
+
+                {availableParticipants.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Chọn thành viên tham gia ({selectedParticipantIds.length})
+                    </label>
+                    <div className="max-h-36 overflow-y-auto border border-orange-100 rounded-xl p-2 space-y-1 bg-orange-50/30">
+                      {availableParticipants
+                        .filter((p) => p.id !== currentUser?.id)
+                        .map((p) => {
+                          const checked = selectedParticipantIds.includes(p.id);
+                          return (
+                            <label
+                              key={p.id}
+                              className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white cursor-pointer text-xs"
+                            >
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedParticipantIds((prev) => [...prev, p.id]);
+                                    } else {
+                                      setSelectedParticipantIds((prev) => prev.filter((id) => id !== p.id));
+                                    }
+                                  }}
+                                  className="rounded accent-orange-600"
+                                />
+                                <span className="font-semibold text-slate-800">{p.name}</span>
+                              </div>
+                              <span className="text-[10px] text-slate-400 uppercase font-bold">{p.role}</span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setIsNewConvOpen(false)}
                   className="px-4 py-2 rounded-full border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
                   Hủy
                 </button>
                 <button
-                  type="submit"
-                  className="px-5 py-2 rounded-full bg-slate-900 hover:bg-black text-white text-xs font-bold shadow-soft"
+                  type="button"
+                  onClick={async () => {
+                    if (newConvTitle.trim() && onCreateConversation) {
+                      const participants = Array.from(
+                        new Set([
+                          ...(currentUser?.id ? [currentUser.id] : []),
+                          ...selectedParticipantIds,
+                        ])
+                      );
+                      const created = await onCreateConversation(
+                        newConvTitle.trim(),
+                        newConvType,
+                        participants.length > 0 ? participants : ['adm-1']
+                      );
+                      if (created && created.id) {
+                        setSelectedConversationId(created.id);
+                        setShowMobileChat(true);
+                      }
+                      setIsNewConvOpen(false);
+                      setNewConvTitle('');
+                      setSelectedParticipantIds([]);
+                    }
+                  }}
+                  className="h-9 px-4 rounded-lg btn-accent text-xs font-medium"
                 >
-                  Ghim Lên Đầu
+                  Tạo kênh
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Pinned Announcement Modal */}
+      {isPinModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ghim thông báo quan trọng"
+            onClick={() => setIsPinModalOpen(false)}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl p-6 max-w-md w-full shadow-float border border-orange-100 space-y-4 animate-in zoom-in-95"
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <Pin className="w-5 h-5 text-amber-500 rotate-45" />
+                  <h3 className="font-bold text-slate-900 text-sm">Ghim Thông Báo Quan Trọng</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsPinModalOpen(false)}
+                  className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handlePinAnnouncement} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nội dung thông báo cần ghim cho cả lớp:
+                  </label>
+                  <textarea
+                    rows={4}
+                    required
+                    value={announcementInput}
+                    onChange={(e) => setAnnouncementInput(e.target.value)}
+                    placeholder="Ví dụ: Lịch thi thử THPT Quốc Gia tổ chức vào 8:00 sáng Chủ Nhật. Cả lớp ôn kỹ chuyên đề Oxyz và Tích phân nhé!"
+                    className="w-full p-3 rounded-xl bg-orange-50/40 border border-orange-200/80 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsPinModalOpen(false)}
+                    className="px-4 py-2 rounded-full border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    className="h-9 px-4 rounded-lg btn-accent text-xs font-medium"
+                  >
+                    Ghim thông báo
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

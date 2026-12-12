@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, GraduationCap, Mail, Phone, DollarSign, BookOpen, Star } from 'lucide-react';
 import { Tutor } from '@/types';
+import { removeVietnameseTones } from '@/lib/utils';
 import { useToast } from '../shared/ToastNotification';
 
 interface AddTutorModalProps {
@@ -16,40 +17,80 @@ export function AddTutorModal({ isOpen, onClose, onAddTutor }: AddTutorModalProp
 
   const [name, setName] = useState('');
   const [subject, setSubject] = useState('Hóa học 10-11-12 & Luyện thi Đại học');
-  const [hourlyRate, setHourlyRate] = useState(350000);
+  const [hourlyRate, setHourlyRate] = useState<number>(350000);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+
+  const resetForm = () => {
+    setName('');
+    setSubject('Hóa học 10-11-12 & Luyện thi Đại học');
+    setHourlyRate(350000);
+    setPhone('');
+    setEmail('');
+  };
+
+  const handleClose = () => {
+    resetForm();
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
       showToast('Vui lòng nhập họ tên giảng viên!', 'warning');
       return;
     }
 
+    if (!Number.isFinite(hourlyRate) || hourlyRate < 0) {
+      showToast('Đơn giá thù lao không được âm!', 'warning');
+      return;
+    }
+
+    const emailSlug = removeVietnameseTones(trimmedName)
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, '')
+      .trim()
+      .replace(/\s+/g, '.');
+
     const newTutor: Tutor = {
       id: `tut-${Date.now()}`,
-      name,
+      name: trimmedName,
       avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
       subject,
-      hourlyRate: Number(hourlyRate) || 350000,
+      hourlyRate: Number(hourlyRate),
       completedHoursThisMonth: 0,
       totalEarningsThisMonth: 0,
       rating: 5.0,
       activeClassesCount: 1,
-      phone: phone || '0901 234 567',
-      email: email || `${name.toLowerCase().replace(/\s+/g, '.')}@educonnect.vn`,
+      phone: phone.trim() || '0901 234 567',
+      email: email.trim() || `${emailSlug || 'giangvien'}@educonnect.vn`,
     };
 
     onAddTutor(newTutor);
-    showToast(`Đã thêm giảng viên/gia sư "${name}" vào hệ thống trung tâm!`, 'success');
+    showToast(`Đã thêm giảng viên/gia sư "${trimmedName}" vào hệ thống trung tâm!`, 'success');
+    resetForm();
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in"
+      onClick={handleClose}
+    >
       <div
         className="bg-white w-full max-w-lg rounded-3xl shadow-float overflow-hidden border border-slate-100 flex flex-col animate-in zoom-in-95"
         onClick={(e) => e.stopPropagation()}
@@ -66,7 +107,8 @@ export function AddTutorModal({ isOpen, onClose, onAddTutor }: AddTutorModalProp
             </div>
           </div>
           <button
-            onClick={onClose}
+            type="button"
+            onClick={handleClose}
             className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors"
           >
             <X className="w-4 h-4" />
@@ -104,6 +146,7 @@ export function AddTutorModal({ isOpen, onClose, onAddTutor }: AddTutorModalProp
               <label className="font-bold text-slate-700 block mb-1.5">Đơn giá thù lao (VNĐ/giờ) *</label>
               <input
                 type="number"
+                min={0}
                 step={10000}
                 required
                 value={hourlyRate}
@@ -138,7 +181,7 @@ export function AddTutorModal({ isOpen, onClose, onAddTutor }: AddTutorModalProp
           <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="px-4 py-2 rounded-full text-slate-600 font-semibold hover:bg-slate-100 transition-colors"
             >
               Hủy bỏ

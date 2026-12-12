@@ -10,6 +10,10 @@ interface StudentReportModalProps {
   onClose: () => void;
   child: Student;
   habits?: HabitProgressItem[];
+  attendanceRate?: number | null;
+  avgHomeworkScore?: number | null;
+  completedSessions?: number;
+  totalSessions?: number;
 }
 
 export const StudentReportModal: React.FC<StudentReportModalProps> = ({
@@ -17,31 +21,35 @@ export const StudentReportModal: React.FC<StudentReportModalProps> = ({
   onClose,
   child,
   habits = [],
+  attendanceRate: attendanceRateProp = null,
+  avgHomeworkScore: avgHomeworkScoreProp = null,
+  completedSessions: completedProp,
+  totalSessions: totalProp,
 }) => {
-  const { showToast } = useToast();
-
   const avgScore = React.useMemo(() => {
-    if (!habits || habits.length === 0) return '9.2';
-    const sum = habits.reduce((acc, h) => acc + (h.homeworkScore || 9), 0);
-    return (sum / habits.length).toFixed(1);
-  }, [habits]);
+    if (typeof avgHomeworkScoreProp === 'number') return avgHomeworkScoreProp.toFixed(1);
+    if (!habits || habits.length === 0) return null;
+    const scores = habits.map((h) => h.homeworkScore).filter((s) => typeof s === 'number');
+    if (scores.length === 0) return null;
+    return (scores.reduce((acc, s) => acc + s, 0) / scores.length).toFixed(1);
+  }, [habits, avgHomeworkScoreProp]);
 
   const totalSessionsCompleted = React.useMemo(() => {
-    if (!habits || habits.length === 0) return { completed: 9, total: 12 };
-    const completed = habits.reduce((acc, h) => acc + (h.completedSessions || 0), 0);
-    const total = habits.reduce((acc, h) => acc + (h.totalSessions || 0), 0);
-    return { completed: completed || 9, total: total || 12 };
-  }, [habits]);
+    const completed = completedProp ?? habits.reduce((acc, h) => acc + (h.completedSessions || 0), 0);
+    const total = totalProp ?? habits.reduce((acc, h) => acc + (h.totalSessions || 0), 0);
+    return { completed, total };
+  }, [habits, completedProp, totalProp]);
 
   const primaryTutor = React.useMemo(() => {
     return habits[0]?.tutorName
       ? `${habits[0].tutorName} (${habits[0].courseTitle.split('(')[0].trim()})`
-      : 'Thầy Trần Huy Hoàng (Toán Chuyên)';
+      : 'Giảng viên phụ trách lớp';
   }, [habits]);
 
-  const attendanceRate = React.useMemo(() => {
-    return (child as any).attendanceRate ? `${(child as any).attendanceRate}%` : '98.5%';
-  }, [child]);
+  const attendanceRateText = React.useMemo(() => {
+    if (typeof attendanceRateProp === 'number') return `${attendanceRateProp}%`;
+    return '—';
+  }, [attendanceRateProp]);
 
   if (!isOpen) return null;
 
@@ -53,17 +61,24 @@ export const StudentReportModal: React.FC<StudentReportModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 print:bg-white print:p-0 print:static print:inset-auto backdrop-blur-sm animate-in fade-in overflow-y-auto">
       <style>{`
         @media print {
-          body {
-            background-color: #ffffff !important;
+          body * {
+            visibility: hidden !important;
           }
-          .print\\:hidden {
-            display: none !important;
+          #printable-student-report, #printable-student-report * {
+            visibility: visible !important;
           }
           #printable-student-report {
+            position: absolute !important;
+            left: 0 !important;
+            top: 0 !important;
             border: none !important;
             box-shadow: none !important;
             max-height: none !important;
             width: 100% !important;
+            background: #ffffff !important;
+          }
+          .print\\:hidden {
+            display: none !important;
           }
         }
       `}</style>
@@ -108,7 +123,7 @@ export const StudentReportModal: React.FC<StudentReportModalProps> = ({
               Phiếu Đánh Giá Năng Lực Học Tập Định Kỳ
             </h1>
             <p className="text-slate-500 text-xs font-medium mt-0.5">
-              Học kỳ 1 - Niên khóa 2026 • Đợt đánh giá định kỳ 9/12 buổi
+              Báo cáo tổng hợp tiến độ học tập thời gian thực
             </p>
           </div>
 
@@ -151,27 +166,29 @@ export const StudentReportModal: React.FC<StudentReportModalProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-center">
                 <span className="text-[10px] text-slate-500 font-bold block">Điểm Trung Bình</span>
-                <span className="text-lg font-black text-slate-900 mt-0.5 block">{avgScore} / 10</span>
-                <span className="text-[9px] text-emerald-600 font-semibold">Top 5% toàn khóa</span>
+                <span className="text-lg font-black text-slate-900 mt-0.5 block">
+                  {avgScore !== null ? `${avgScore} / 10` : 'Chưa có'}
+                </span>
+                <span className="text-[9px] text-emerald-600 font-semibold">Tổng hợp bài chấm</span>
               </div>
               <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-center">
                 <span className="text-[10px] text-slate-500 font-bold block">Tỷ Lệ Chuyên Cần</span>
-                <span className="text-lg font-black text-emerald-700 mt-0.5 block">{attendanceRate}</span>
-                <span className="text-[9px] text-slate-500">Đúng giờ 100%</span>
+                <span className="text-lg font-black text-emerald-700 mt-0.5 block">{attendanceRateText}</span>
+                <span className="text-[9px] text-slate-500">Theo sổ điểm danh</span>
               </div>
               <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-center">
-                <span className="text-[10px] text-slate-500 font-bold block">Bài Tập Về Nhà</span>
+                <span className="text-[10px] text-slate-500 font-bold block">Số Buổi Ghi Nhận</span>
                 <span className="text-lg font-black text-slate-900 mt-0.5 block">
-                  {totalSessionsCompleted.completed}/{totalSessionsCompleted.total} bài
+                  {totalSessionsCompleted.completed}/{totalSessionsCompleted.total} buổi
                 </span>
-                <span className="text-[9px] text-indigo-600 font-semibold">Đầy đủ 100%</span>
+                <span className="text-[9px] text-indigo-600 font-semibold">Trên hệ thống</span>
               </div>
               <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-center">
-                <span className="text-[10px] text-slate-500 font-bold block">Đánh Giá Tiếp Thu</span>
-                <span className="text-lg font-black text-amber-500 mt-0.5 block flex items-center justify-center gap-0.5">
-                  5.0 <Star className="w-3.5 h-3.5 fill-amber-400" />
+                <span className="text-[10px] text-slate-500 font-bold block">Khóa Học</span>
+                <span className="text-lg font-black text-amber-500 mt-0.5 block">
+                  {child.enrolledCourses.length} khóa
                 </span>
-                <span className="text-[9px] text-slate-500">Rất tích cực</span>
+                <span className="text-[9px] text-slate-500">Đang theo học</span>
               </div>
             </div>
           </div>

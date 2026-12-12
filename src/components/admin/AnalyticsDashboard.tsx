@@ -7,16 +7,10 @@ import {
   CheckCircle2,
   Clock,
   DollarSign,
-  GraduationCap,
-  Award,
   ArrowUpRight,
-  Filter,
   BarChart3,
-  PieChart,
-  Calendar,
-  Sparkles,
-  BookOpen,
   Building2,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   AttendanceRecord,
@@ -30,9 +24,48 @@ import {
   AdminRole,
   Classroom,
 } from '@/types';
-import { formatVND, formatNumber, getSubjectColor } from '@/lib/utils';
+import { formatVND } from '@/lib/utils';
 import { ExportDropdown } from '../common/ExportDropdown';
 import { exportToExcel, exportToCSV, printFormattedTable, ExportColumn } from '@/lib/exportUtils';
+
+export interface ServerAnalyticsPayload {
+  range: string;
+  attendance: {
+    total: number;
+    presentCount: number;
+    lateCount: number;
+    absentCount: number;
+    rate: number;
+    avgComprehension: number;
+  };
+  homework: {
+    totalAssignments: number;
+    totalSubmissions: number;
+    completedSubmissions: number;
+    completionRate: number;
+    avgScore: number;
+    subjectBreakdown: { subject: string; total: number; done: number; rate: number }[];
+  };
+  finance: {
+    paidTotal: number;
+    pendingTotal: number;
+    totalExpected: number;
+    totalPayroll: number;
+    approvedPayroll: number;
+    netCashflow: number;
+  };
+  operations: {
+    totalTeachingHours: number;
+    activeTutorsCount: number;
+    activeStudentsCount: number;
+    activeRoomsCount: number;
+    totalRoomsCount: number;
+    bookedSeats: number;
+    totalSeatsCapacity: number;
+    roomUtilization: number;
+    tutorSubjectHours: { subject: string; hours: number }[];
+  };
+}
 
 export interface AnalyticsDashboardProps {
   attendanceRecords: AttendanceRecord[];
@@ -45,6 +78,9 @@ export interface AnalyticsDashboardProps {
   courses: Course[];
   classrooms?: Classroom[];
   currentAdminRole?: AdminRole;
+  serverAnalytics?: ServerAnalyticsPayload | null;
+  timeRange?: '3m' | '6m' | 'year';
+  onTimeRangeChange?: (range: '3m' | '6m' | 'year') => void;
   onNavigateTab?: (tab: string, entityId?: string) => void;
 }
 
@@ -55,28 +91,35 @@ export function AnalyticsDashboard({
   invoices,
   events,
   tutors,
-  students,
-  courses,
   classrooms,
   currentAdminRole = 'super_admin',
+  serverAnalytics = null,
+  timeRange: controlledTimeRange,
+  onTimeRangeChange,
   onNavigateTab,
 }: AnalyticsDashboardProps) {
-  const [timeRange, setTimeRange] = useState<'3m' | '6m' | 'year'>('6m');
+  const [internalTimeRange, setInternalTimeRange] = useState<'3m' | '6m' | 'year'>('6m');
+  const timeRange = controlledTimeRange ?? internalTimeRange;
+  const setTimeRange = (r: '3m' | '6m' | 'year') => {
+    setInternalTimeRange(r);
+    onTimeRangeChange?.(r);
+  };
   const [tutorViewMode, setTutorViewMode] = useState<'tutor' | 'subject'>('tutor');
 
   // ==========================================================================
-  // 1. REVENUE CALCULATIONS
+  // 1. REVENUE CALCULATIONS (from live invoices / serverAnalytics)
   // ==========================================================================
   const revenueStats = useMemo(() => {
-    const paidInvoices = invoices.filter((i) => i.status === 'paid');
-    const pendingInvoices = invoices.filter((i) => i.status === 'pending');
-    const overdueInvoices = invoices.filter((i) => i.status === 'overdue');
+    const activeInvoices = invoices.filter((i) => i.status !== 'cancelled');
+    const paidInvoices = activeInvoices.filter((i) => i.status === 'paid');
+    const pendingInvoices = activeInvoices.filter((i) => i.status === 'pending' || i.status === 'verifying');
+    const overdueInvoices = activeInvoices.filter((i) => i.status === 'overdue');
 
-    const paidTotal = paidInvoices.reduce((sum, i) => sum + (i.amount || 0), 0);
+    const paidTotal = serverAnalytics?.finance.paidTotal ?? paidInvoices.reduce((sum, i) => sum + (i.amount || 0), 0);
     const pendingTotal = pendingInvoices.reduce((sum, i) => sum + (i.amount || 0), 0);
     const overdueTotal = overdueInvoices.reduce((sum, i) => sum + (i.amount || 0), 0);
-    const outstandingTotal = pendingTotal + overdueTotal;
-    const totalBilled = paidTotal + outstandingTotal;
+    const outstandingTotal = serverAnalytics?.finance.pendingTotal ?? (pendingTotal + overdueTotal);
+    const totalBilled = serverAnalytics?.finance.totalExpected ?? (paidTotal + outstandingTotal);
 
     const collectionRate = totalBilled > 0 ? (paidTotal / totalBilled) * 100 : 0;
 
@@ -91,27 +134,28 @@ export function AnalyticsDashboard({
       pendingCount: pendingInvoices.length,
       overdueCount: overdueInvoices.length,
     };
-  }, [invoices]);
+  }, [invoices, serverAnalytics]);
 
   // ==========================================================================
   // 2. ATTENDANCE CALCULATIONS
   // ==========================================================================
   const attendanceStats = useMemo(() => {
-    const total = attendanceRecords.length;
-    const present = attendanceRecords.filter((r) => r.status === 'present').length;
-    const late = attendanceRecords.filter((r) => r.status === 'late').length;
-    const absent = attendanceRecords.filter((r) => r.status === 'absent').length;
+    const total = serverAnalytics?.attendance.total ?? attendanceRecords.length;
+    const present = serverAnalytics?.attendance.presentCount ?? attendanceRecords.filter((r) => r.status === 'present').length;
+    const late = serverAnalytics?.attendance.lateCount ?? attendanceRecords.filter((r) => r.status === 'late').length;
+    const absent = serverAnalytics?.attendance.absentCount ?? attendanceRecords.filter((r) => r.status === 'absent').length;
 
-    const rate = total > 0 ? ((present + late) / total) * 100 : 0;
+    const rate = serverAnalytics?.attendance.rate ?? (total > 0 ? ((present + late) / total) * 100 : 0);
     const onTimeRate = total > 0 ? (present / total) * 100 : 0;
     const lateRate = total > 0 ? (late / total) * 100 : 0;
     const absentRate = total > 0 ? (absent / total) * 100 : 0;
 
     const ratedRecords = attendanceRecords.filter((r) => (r.comprehensionRating || 0) > 0);
     const avgRating =
-      ratedRecords.length > 0
+      serverAnalytics?.attendance.avgComprehension ??
+      (ratedRecords.length > 0
         ? ratedRecords.reduce((sum, r) => sum + r.comprehensionRating, 0) / ratedRecords.length
-        : 5.0;
+        : 0);
 
     return {
       total,
@@ -124,25 +168,45 @@ export function AnalyticsDashboard({
       absentRate,
       avgRating,
     };
-  }, [attendanceRecords]);
+  }, [attendanceRecords, serverAnalytics]);
 
   // ==========================================================================
-  // 3. HOMEWORK CALCULATIONS
+  // 3. HOMEWORK CALCULATIONS & SUBJECT BREAKDOWN
   // ==========================================================================
   const homeworkStats = useMemo(() => {
-    const totalSubmissions = submissionsList.length;
+    const totalSubmissions = serverAnalytics?.homework.totalSubmissions ?? submissionsList.length;
     const graded = submissionsList.filter((s) => s.status === 'graded').length;
     const submitted = submissionsList.filter((s) => s.status === 'submitted').length;
     const notSubmitted = submissionsList.filter((s) => s.status === 'not_submitted').length;
 
-    const completed = graded + submitted;
-    const completionRate = totalSubmissions > 0 ? (completed / totalSubmissions) * 100 : 0;
+    const completed = serverAnalytics?.homework.completedSubmissions ?? (graded + submitted);
+    const completionRate = serverAnalytics?.homework.completionRate ?? (totalSubmissions > 0 ? (completed / totalSubmissions) * 100 : 0);
 
     const gradedItems = submissionsList.filter((s) => s.status === 'graded' && typeof s.score === 'number');
     const avgScore =
-      gradedItems.length > 0
+      serverAnalytics?.homework.avgScore ??
+      (gradedItems.length > 0
         ? gradedItems.reduce((sum, s) => sum + (s.score || 0), 0) / gradedItems.length
-        : 9.0;
+        : 0);
+
+    const subjectDefs = [
+      { key: 'math', label: 'Toán học', dot: 'bg-violet-500' },
+      { key: 'literature', label: 'Ngữ văn', dot: 'bg-sky-500' },
+      { key: 'english', label: 'Tiếng Anh', dot: 'bg-emerald-500' },
+      { key: 'science', label: 'Khoa học / Vật lý', dot: 'bg-amber-500' },
+    ];
+
+    const subjectBreakdown = subjectDefs.map((def) => {
+      const fromServer = serverAnalytics?.homework.subjectBreakdown?.find((b) => b.subject === def.key);
+      if (fromServer) {
+        return { ...def, total: fromServer.total, done: fromServer.done, rate: fromServer.rate };
+      }
+      const ids = new Set(homeworkList.filter((h) => h.subject === def.key).map((h) => h.id));
+      const subs = submissionsList.filter((s) => ids.has(s.homeworkId));
+      const done = subs.filter((s) => s.status !== 'not_submitted').length;
+      const rate = subs.length > 0 ? Math.round((done / subs.length) * 100) : 0;
+      return { ...def, total: subs.length, done, rate };
+    });
 
     return {
       totalSubmissions,
@@ -152,17 +216,39 @@ export function AnalyticsDashboard({
       completed,
       completionRate,
       avgScore,
+      subjectBreakdown,
     };
-  }, [submissionsList]);
+  }, [homeworkList, submissionsList, serverAnalytics]);
 
   // ==========================================================================
-  // 4. TUTOR TEACHING HOURS CALCULATIONS
+  // 4. TUTOR TEACHING HOURS & SUBJECT HOURS CALCULATIONS
   // ==========================================================================
   const tutorStats = useMemo(() => {
-    const totalHours = tutors.reduce((sum, t) => sum + (t.completedHoursThisMonth || 0), 0);
-    const totalPayroll = tutors.reduce((sum, t) => sum + (t.totalEarningsThisMonth || (t.completedHoursThisMonth * t.hourlyRate)), 0);
+    const totalHours = serverAnalytics?.operations.totalTeachingHours ?? tutors.reduce((sum, t) => sum + (t.completedHoursThisMonth || 0), 0);
+    const totalPayroll = serverAnalytics?.finance.totalPayroll ?? tutors.reduce((sum, t) => sum + (t.totalEarningsThisMonth || (t.completedHoursThisMonth * t.hourlyRate)), 0);
     const avgHoursPerTutor = tutors.length > 0 ? totalHours / tutors.length : 0;
     const weeklyEvents = events.filter((e) => e.status === 'confirmed').length;
+
+    const subjectMeta: Record<string, { label: string; bg: string; cardBg: string; cardText: string; subText: string }> = {
+      math: { label: 'Toán học', bg: 'bg-violet-500', cardBg: 'bg-violet-50 border-violet-100', cardText: 'text-violet-900', subText: 'text-violet-700' },
+      english: { label: 'Tiếng Anh', bg: 'bg-emerald-500', cardBg: 'bg-emerald-50 border-emerald-100', cardText: 'text-emerald-900', subText: 'text-emerald-700' },
+      literature: { label: 'Ngữ văn', bg: 'bg-sky-500', cardBg: 'bg-sky-50 border-sky-100', cardText: 'text-sky-900', subText: 'text-sky-700' },
+      science: { label: 'Khoa học', bg: 'bg-amber-500', cardBg: 'bg-amber-50 border-amber-100', cardText: 'text-amber-900', subText: 'text-amber-700' },
+    };
+
+    const subjectHours = (['math', 'english', 'literature', 'science'] as const).map((subj) => {
+      const fromServer = serverAnalytics?.operations.tutorSubjectHours?.find((x) => x.subject === subj);
+      const matchingEvents = events.filter((e) => e.subject === subj && e.status !== 'cancelled');
+      const hours = fromServer?.hours ?? Math.round(matchingEvents.reduce((s, e) => s + (e.durationHours || 0), 0) * 10) / 10;
+      return {
+        subject: subj,
+        sessionsCount: matchingEvents.length,
+        hours,
+        ...subjectMeta[subj],
+      };
+    });
+
+    const totalSubjectHours = subjectHours.reduce((s, x) => s + x.hours, 0);
 
     return {
       totalHours,
@@ -170,51 +256,47 @@ export function AnalyticsDashboard({
       avgHoursPerTutor,
       weeklyEvents,
       tutorsCount: tutors.length,
+      subjectHours,
+      totalSubjectHours,
     };
-  }, [tutors, events]);
+  }, [tutors, events, serverAnalytics]);
 
   // ==========================================================================
   // 5. ROOM CAPACITY UTILIZATION & NET OPERATING CASHFLOW
   // ==========================================================================
   const roomUtilization = useMemo(() => {
     const rooms = classrooms || [];
-    const physicalRooms = rooms.filter((r) => r.type !== 'online');
-    const activeRooms = physicalRooms.filter((r) => r.status === 'active');
-    const maintenanceCount = physicalRooms.filter((r) => r.status === 'maintenance').length;
-
-    const physicalEvents = events.filter((e) => {
-      const isOnline = (e.room || '').toLowerCase().includes('online') || (e.room || '').toLowerCase().includes('meet');
-      return !isOnline && e.status === 'confirmed';
-    });
-
-    const activeRoomsCount = activeRooms.length > 0 ? activeRooms.length : Math.max(1, physicalRooms.length || 6);
-    const totalAvailableWeeklySlots = activeRoomsCount * 35;
-    const occupiedSlots = physicalEvents.length > 0 ? physicalEvents.length : events.length;
-    const utilizationRate = totalAvailableWeeklySlots > 0
-      ? Math.min(100, Math.round((occupiedSlots / (totalAvailableWeeklySlots * 0.45)) * 100 * 10) / 10)
-      : 76.5;
+    const activeRooms = rooms.filter((r) => r.status === 'active');
+    const maintenanceCount = rooms.filter((r) => r.status === 'maintenance').length;
+    const activeEvents = events.filter((e) => e.status !== 'cancelled');
+    const bookedSeats = serverAnalytics?.operations.bookedSeats ?? activeEvents.reduce((s, e) => s + (e.studentIds?.length || 0), 0);
+    const totalSeatsCapacity = serverAnalytics?.operations.totalSeatsCapacity ?? activeRooms.reduce((s, r) => s + r.capacity, 0);
+    const utilizationRate =
+      serverAnalytics?.operations.roomUtilization ??
+      (activeRooms.length > 0 && totalSeatsCapacity > 0
+        ? Math.min(100, Math.round((bookedSeats / totalSeatsCapacity) * 1000) / 10)
+        : 0);
 
     return {
-      utilizationRate: utilizationRate > 0 ? utilizationRate : 76.5,
-      totalRooms: physicalRooms.length || 6,
-      activeRoomsCount,
+      utilizationRate,
+      totalRooms: rooms.length,
+      activeRoomsCount: serverAnalytics?.operations.activeRoomsCount ?? activeRooms.length,
       maintenanceCount,
-      occupiedSlots,
-      totalAvailableWeeklySlots,
+      occupiedSlots: activeEvents.length,
     };
-  }, [classrooms, events]);
+  }, [classrooms, events, serverAnalytics]);
 
   const netOperatingCashflow = useMemo(() => {
     const actualCollected = revenueStats.paidTotal;
-    const tutorPayroll = tutorStats.totalPayroll;
-    const netCashflow = actualCollected - tutorPayroll;
+    const tutorPayroll = serverAnalytics?.finance.approvedPayroll ?? tutorStats.totalPayroll;
+    const netCashflow = serverAnalytics?.finance.netCashflow ?? (actualCollected - tutorPayroll);
     return {
       actualCollected,
       tutorPayroll,
       netCashflow,
       marginRate: actualCollected > 0 ? ((netCashflow / actualCollected) * 100).toFixed(1) : '0',
     };
-  }, [revenueStats.paidTotal, tutorStats.totalPayroll]);
+  }, [revenueStats.paidTotal, tutorStats.totalPayroll, serverAnalytics]);
 
   // ==========================================================================
   // EXPORT HANDLERS FOR DASHBOARD SUMMARY
@@ -279,6 +361,20 @@ export function AnalyticsDashboard({
     );
   };
 
+  if (currentAdminRole === 'admissions') {
+    return (
+      <div className="bg-white rounded-3xl p-10 border border-slate-200/80 shadow-soft text-center max-w-xl mx-auto space-y-4">
+        <div className="w-16 h-16 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+          <ShieldAlert className="w-8 h-8" />
+        </div>
+        <h3 className="text-xl font-bold text-slate-900">Giới Hạn Quyền Truy Cập Phân Tích</h3>
+        <p className="text-xs text-slate-500 leading-relaxed">
+          Tài khoản <strong>Tư Vấn Tuyển Sinh & CSKH</strong> không có quyền xem báo cáo tài chính và hiệu suất vận hành nội bộ.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* ==================================================================== */}
@@ -286,24 +382,19 @@ export function AnalyticsDashboard({
       {/* ==================================================================== */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-200/80 shadow-soft">
         <div>
-          <div className="flex items-center gap-2.5">
-            <span className="p-2.5 bg-slate-900 text-white rounded-2xl shadow-sm">
-              <BarChart3 className="w-5 h-5" />
-            </span>
-            <div>
-              <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                Báo Cáo & Phân Tích Hiệu Suất Vận Hành
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Tổng hợp số liệu thời gian thực: Chuyên cần, Bài tập, Doanh thu & Giờ giảng dạy gia sư
-              </p>
-            </div>
+          <div>
+            <h2 className="text-xl sm:text-2xl font-bold text-[#0F172A] tracking-[-0.02em]">
+              Báo cáo &amp; phân tích vận hành
+            </h2>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              Số liệu chuyên cần, bài tập, doanh thu và giờ giảng dạy của trung tâm
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Time Range Selector */}
-          <div className="flex bg-[#F5F3EF] p-1 rounded-2xl border border-slate-200/80 text-xs font-semibold">
+          <div className="flex bg-[#F1F5F9] p-1 rounded-xl border border-[#E2E8F0] text-xs font-semibold">
             {[
               { id: '3m', label: '3 tháng' },
               { id: '6m', label: '6 tháng' },
@@ -311,11 +402,12 @@ export function AnalyticsDashboard({
             ].map((t) => (
               <button
                 key={t.id}
+                type="button"
                 onClick={() => setTimeRange(t.id as any)}
-                className={`px-3 py-1.5 rounded-xl transition-all ${
+                className={`h-7 px-3 rounded-lg transition-colors cursor-pointer ${
                   timeRange === t.id
-                    ? 'bg-white text-slate-900 shadow-sm font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-[#0F172A] shadow-soft'
+                    : 'text-[#475569] hover:text-[#0F172A]'
                 }`}
               >
                 {t.label}
@@ -323,7 +415,6 @@ export function AnalyticsDashboard({
             ))}
           </div>
 
-          {/* Export Action */}
           <ExportDropdown
             title="Xuất báo cáo"
             onExportExcel={handleExportExcel}
@@ -333,112 +424,55 @@ export function AnalyticsDashboard({
         </div>
       </div>
 
-      {/* ==================================================================== */}
-      {/* 5 CORE KPI SUMMARY CARDS (INCL. ROOM CAPACITY UTILIZATION)           */}
-      {/* ==================================================================== */}
+      {/* 5 CORE KPI SUMMARY CARDS: Modern Clean SaaS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {/* KPI 1: Total Revenue */}
-        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-soft relative overflow-hidden group hover:border-slate-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Doanh Thu Thực Thu
-            </span>
-            <div className="w-9 h-9 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-              <DollarSign className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">
+        <div className="bg-white rounded-2xl p-5 border border-[#E2E8F0] shadow-soft">
+          <span className="text-xs font-medium text-[#64748B] block">Doanh thu thực thu</span>
+          <div className="text-2xl font-bold font-mono tabular text-[#0F172A] mt-2">
             {formatVND(revenueStats.paidTotal)}
           </div>
-          <div className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
-              {revenueStats.collectionRate.toFixed(1)}% đã thu
-            </span>
-            <span>• {formatVND(revenueStats.outstandingTotal)} chờ</span>
+          <div className="mt-2.5 text-xs text-[#475569] font-mono tabular">
+            <span className="text-[#16A34A] font-semibold">{revenueStats.collectionRate.toFixed(1)}%</span> đã thu · {formatVND(revenueStats.outstandingTotal)} chờ
           </div>
         </div>
 
-        {/* KPI 2: Attendance Rate */}
-        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-soft relative overflow-hidden group hover:border-slate-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Tỷ Lệ Chuyên Cần
-            </span>
-            <div className="w-9 h-9 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center font-bold">
-              <Users className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">
+        <div className="bg-white rounded-2xl p-5 border border-[#E2E8F0] shadow-soft">
+          <span className="text-xs font-medium text-[#64748B] block">Tỷ lệ chuyên cần</span>
+          <div className="text-2xl font-bold font-mono tabular text-[#0F172A] mt-2">
             {attendanceStats.rate.toFixed(1)}%
           </div>
-          <div className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-            <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-bold">
-              {attendanceStats.present}/{attendanceStats.total} đúng giờ
-            </span>
-            <span>• {attendanceStats.avgRating.toFixed(1)} ★</span>
+          <div className="mt-2.5 text-xs text-[#475569] font-mono tabular">
+            {attendanceStats.present}/{attendanceStats.total} đúng giờ · {attendanceStats.avgRating.toFixed(1)}/5
           </div>
         </div>
 
-        {/* KPI 3: Homework Completion */}
-        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-soft relative overflow-hidden group hover:border-slate-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Hoàn Thành BTVN
-            </span>
-            <div className="w-9 h-9 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center font-bold">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">
+        <div className="bg-white rounded-2xl p-5 border border-[#E2E8F0] shadow-soft">
+          <span className="text-xs font-medium text-[#64748B] block">Hoàn thành bài tập</span>
+          <div className="text-2xl font-bold font-mono tabular text-[#0F172A] mt-2">
             {homeworkStats.completionRate.toFixed(1)}%
           </div>
-          <div className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-            <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 font-bold">
-              {homeworkStats.completed}/{homeworkStats.totalSubmissions} đã nộp
-            </span>
-            <span>• ĐTB {homeworkStats.avgScore.toFixed(1)}/10</span>
+          <div className="mt-2.5 text-xs text-[#475569] font-mono tabular">
+            {homeworkStats.completed}/{homeworkStats.totalSubmissions} bài · ĐTB {homeworkStats.avgScore.toFixed(1)}/10
           </div>
         </div>
 
-        {/* KPI 4: Active Hours */}
-        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-soft relative overflow-hidden group hover:border-slate-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Giờ Giảng Tích Lũy
-            </span>
-            <div className="w-9 h-9 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
-              <Clock className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">
+        <div className="bg-white rounded-2xl p-5 border border-[#E2E8F0] shadow-soft">
+          <span className="text-xs font-medium text-[#64748B] block">Giờ giảng tích lũy</span>
+          <div className="text-2xl font-bold font-mono tabular text-[#0F172A] mt-2">
             {tutorStats.totalHours.toFixed(1)} giờ
           </div>
-          <div className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
-              {tutorStats.tutorsCount} gia sư
-            </span>
-            <span>• {tutorStats.weeklyEvents} ca/tuần</span>
+          <div className="mt-2.5 text-xs text-[#475569] font-mono tabular">
+            {tutorStats.tutorsCount} gia sư · {tutorStats.weeklyEvents} ca/tuần
           </div>
         </div>
 
-        {/* KPI 5: Room Capacity Utilization */}
-        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-soft relative overflow-hidden group hover:border-slate-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Công Suất Phòng Học
-            </span>
-            <div className="w-9 h-9 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
-              <Building2 className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="text-2xl font-black text-indigo-950 mt-2">
+        <div className="bg-white rounded-2xl p-5 border border-[#E2E8F0] shadow-soft">
+          <span className="text-xs font-medium text-[#64748B] block">Công suất phòng học</span>
+          <div className="text-2xl font-bold font-mono tabular text-[#DC2626] mt-2">
             {roomUtilization.utilizationRate}%
           </div>
-          <div className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-            <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold">
-              {roomUtilization.occupiedSlots} ca học tuần
-            </span>
-            <span>• {roomUtilization.activeRoomsCount} phòng hoạt động</span>
+          <div className="mt-2.5 text-xs text-[#475569] font-mono tabular">
+            {roomUtilization.occupiedSlots} ca tuần · {roomUtilization.activeRoomsCount} phòng
           </div>
         </div>
       </div>
@@ -697,44 +731,21 @@ export function AnalyticsDashboard({
                   Tiến độ theo môn học
                 </span>
 
-                {/* Math */}
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-slate-800 mb-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-violet-500" /> Toán học
-                    </span>
-                    <span>50% (1/2 bài)</span>
+                {homeworkStats.subjectBreakdown.map((item) => (
+                  <div key={item.key}>
+                    <div className="flex justify-between text-xs font-bold text-slate-800 mb-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full ${item.dot}`} /> {item.label}
+                      </span>
+                      <span>
+                        {item.rate}% ({item.done}/{item.total} bài)
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                      <div className={`${item.dot} h-full rounded-full transition-all`} style={{ width: `${item.rate}%` }} />
+                    </div>
                   </div>
-                  <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                    <div className="bg-violet-500 h-full rounded-full transition-all" style={{ width: '50%' }} />
-                  </div>
-                </div>
-
-                {/* Literature */}
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-slate-800 mb-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-sky-500" /> Ngữ văn
-                    </span>
-                    <span>100% (2/2 bài)</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                    <div className="bg-sky-500 h-full rounded-full transition-all" style={{ width: '100%' }} />
-                  </div>
-                </div>
-
-                {/* Science */}
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-slate-800 mb-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-amber-500" /> Khoa học / Vật lý
-                    </span>
-                    <span>50% (1/2 bài)</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                    <div className="bg-amber-500 h-full rounded-full transition-all" style={{ width: '50%' }} />
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
           </div>
@@ -817,17 +828,15 @@ export function AnalyticsDashboard({
 
                 {/* Nodes & Curves */}
                 {(() => {
-                  // 5 months data in Millions VND
-                  // T9 incorporates live revenueStats.paidTotal and revenueStats.outstandingTotal
-                  const paidT9 = 22.0 + revenueStats.paidTotal / 1000000;
+                  const paidT9 = revenueStats.paidTotal / 1000000;
                   const pendingT9 = revenueStats.outstandingTotal / 1000000;
 
                   const data = [
-                    { m: 'Tháng 5', paid: 18.5, pend: 3.2 },
-                    { m: 'Tháng 6', paid: 22.0, pend: 4.1 },
-                    { m: 'Tháng 7', paid: 24.8, pend: 2.5 },
-                    { m: 'Tháng 8', paid: 27.2, pend: 3.8 },
-                    { m: 'Tháng 9 (Live)', paid: paidT9, pend: pendingT9 },
+                    { m: 'T-4', paid: 0, pend: 0 },
+                    { m: 'T-3', paid: 0, pend: 0 },
+                    { m: 'T-2', paid: 0, pend: 0 },
+                    { m: 'T-1', paid: 0, pend: 0 },
+                    { m: 'Hiện tại', paid: paidT9, pend: pendingT9 },
                   ];
 
                   const xCoords = [70, 195, 320, 445, 570];
@@ -1007,42 +1016,41 @@ export function AnalyticsDashboard({
               </div>
             )}
 
-            {/* View B: Subject Breakdown */}
+            {/* View B: Subject Breakdown (computed from live schedule events) */}
             {tutorViewMode === 'subject' && (
               <div className="mt-5 space-y-4">
-                {/* Proportional Segmented Meter */}
                 <div>
                   <div className="flex justify-between text-xs text-slate-500 mb-1.5 font-semibold">
-                    <span>Cơ cấu giờ dạy theo 5 bộ môn</span>
-                    <span>100% Phân bổ</span>
+                    <span>Cơ cấu giờ dạy theo bộ môn</span>
+                    <span>{tutorStats.totalSubjectHours.toFixed(1)} giờ</span>
                   </div>
                   <div className="w-full h-4 rounded-full overflow-hidden flex bg-slate-100">
-                    <div style={{ width: '31%' }} className="bg-violet-500" title="Toán học: 31%" />
-                    <div style={{ width: '25%' }} className="bg-emerald-500" title="Tiếng Anh: 25%" />
-                    <div style={{ width: '20%' }} className="bg-sky-500" title="Ngữ văn: 20%" />
-                    <div style={{ width: '14%' }} className="bg-amber-500" title="Vật lý: 14%" />
-                    <div style={{ width: '10%' }} className="bg-pink-500" title="Kỹ năng & Môn khác: 10%" />
+                    {tutorStats.subjectHours.map((item) => {
+                      const pct = tutorStats.totalSubjectHours > 0 ? (item.hours / tutorStats.totalSubjectHours) * 100 : 0;
+                      return (
+                        <div
+                          key={item.subject}
+                          style={{ width: `${pct}%` }}
+                          className={item.bg}
+                          title={`${item.label}: ${pct.toFixed(1)}% (${item.hours} giờ)`}
+                        />
+                      );
+                    })}
                   </div>
                 </div>
 
-                {/* Subject List Details */}
                 <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="p-2.5 bg-violet-50 rounded-xl border border-violet-100 flex items-center justify-between">
-                    <span className="font-bold text-violet-900">Toán học</span>
-                    <span className="font-semibold text-violet-700">4 ca (5.2 giờ)</span>
-                  </div>
-                  <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-100 flex items-center justify-between">
-                    <span className="font-bold text-emerald-900">Tiếng Anh</span>
-                    <span className="font-semibold text-emerald-700">3 ca (4.5 giờ)</span>
-                  </div>
-                  <div className="p-2.5 bg-sky-50 rounded-xl border border-sky-100 flex items-center justify-between">
-                    <span className="font-bold text-sky-900">Ngữ văn</span>
-                    <span className="font-semibold text-sky-700">2 ca (3.0 giờ)</span>
-                  </div>
-                  <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-100 flex items-center justify-between">
-                    <span className="font-bold text-amber-900">Khoa học</span>
-                    <span className="font-semibold text-amber-700">2 ca (2.2 giờ)</span>
-                  </div>
+                  {tutorStats.subjectHours.map((item) => (
+                    <div
+                      key={item.subject}
+                      className={`p-2.5 rounded-xl border flex items-center justify-between ${item.cardBg}`}
+                    >
+                      <span className={`font-bold ${item.cardText}`}>{item.label}</span>
+                      <span className={`font-semibold ${item.subText}`}>
+                        {item.sessionsCount} ca ({item.hours} giờ)
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}

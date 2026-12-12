@@ -1,6 +1,22 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  addDays,
+  addMonths,
+  addWeeks,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameDay,
+  isSameMonth,
+  startOfMonth,
+  startOfWeek,
+  subMonths,
+  subWeeks,
+} from 'date-fns';
+import { vi } from 'date-fns/locale';
 import {
   ChevronLeft,
   ChevronRight,
@@ -24,18 +40,28 @@ import {
   CalendarRange,
   LayoutGrid,
   Wrench,
+  Edit3,
+  Trash2,
 } from 'lucide-react';
-import { ScheduleEvent, SubjectType, AdminRole, Tutor, Classroom, ScheduleConflictResult } from '@/types';
-import { cn, getSubjectColor } from '@/lib/utils';
+import { ScheduleEvent, AdminRole, Tutor, Classroom, ScheduleConflictResult } from '@/types';
+import { cn, getSubjectColor, getVietnamDateISO, sanitizeExternalUrl } from '@/lib/utils';
 import { useToast } from '../shared/ToastNotification';
 import { validateSmartScheduleConflict } from '@/lib/scheduleValidator';
 import { mockClassrooms } from '@/data/mockData';
 
+export interface SchedulePrefill {
+  room?: string;
+  dateStr?: string;
+  startTime?: string;
+}
+
 interface MasterScheduleProps {
   events: ScheduleEvent[];
-  onOpenAddEvent: () => void;
+  onOpenAddEvent: (prefill?: SchedulePrefill) => void;
   onSelectEvent?: (event: ScheduleEvent) => void;
-  onUpdateEvent?: (updatedEvent: ScheduleEvent) => void;
+  onEditEvent?: (event: ScheduleEvent) => void;
+  onDeleteEvent?: (eventId: string) => void | Promise<void>;
+  onUpdateEvent?: (updatedEvent: ScheduleEvent) => void | Promise<void>;
   currentAdminRole?: AdminRole;
   tutors?: Tutor[];
   classrooms?: Classroom[];
@@ -44,15 +70,78 @@ interface MasterScheduleProps {
 
 type ViewMode = 'day' | 'week' | 'month' | 'room_matrix';
 
-const DAYS_OF_WEEK = [
-  { id: 1, label: 'T2 01', full: 'Thứ Hai, 01/01' },
-  { id: 2, label: 'T3 02', full: 'Thứ Ba, 02/01', isCurrent: true },
-  { id: 3, label: 'T4 03', full: 'Thứ Tư, 03/01' },
-  { id: 4, label: 'T5 04', full: 'Thứ Năm, 04/01' },
-  { id: 5, label: 'T6 05', full: 'Thứ Sáu, 05/01' },
-  { id: 6, label: 'T7 06', full: 'Thứ Bảy, 06/01' },
-  { id: 7, label: 'CN 07', full: 'Chủ Nhật, 07/01' },
-];
+const VN_DAY_SHORT = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+const VN_DAY_FULL = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
+
+function parseIsoLocalDate(iso: string): Date {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y || 2026, (m || 1) - 1, d || 1);
+}
+
+function getIsoDayId(d: Date): number {
+  const day = d.getDay();
+  return day === 0 ? 7 : day;
+}
+
+function formatHourFloatToTime(hourFloat: number): string {
+  const totalMins = Math.round(hourFloat * 60);
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+interface PositionedEvent {
+  event: ScheduleEvent;
+  colIndex: number;
+  totalCols: number;
+}
+
+function layoutOverlappingDayEvents(dayEvents: ScheduleEvent[]): PositionedEvent[] {
+  const sorted = [...dayEvents].sort((a, b) => a.startHour - b.startHour || b.durationHours - a.durationHours);
+  const clusters: ScheduleEvent[][] = [];
+
+  for (const ev of sorted) {
+    const evEnd = ev.startHour + ev.durationHours;
+    const lastCluster = clusters[clusters.length - 1];
+    if (
+      lastCluster &&
+      lastCluster.some((other) => other.startHour + other.durationHours > ev.startHour)
+    ) {
+      lastCluster.push(ev);
+    } else {
+      clusters.push([ev]);
+    }
+  }
+
+  const result: PositionedEvent[] = [];
+  for (const cluster of clusters) {
+    const colEnds: number[] = [];
+    const assigned: { event: ScheduleEvent; colIndex: number }[] = [];
+
+    for (const ev of cluster) {
+      let placed = -1;
+      for (let c = 0; c < colEnds.length; c++) {
+        if (colEnds[c] <= ev.startHour) {
+          placed = c;
+          colEnds[c] = ev.startHour + ev.durationHours;
+          break;
+        }
+      }
+      if (placed === -1) {
+        placed = colEnds.length;
+        colEnds.push(ev.startHour + ev.durationHours);
+      }
+      assigned.push({ event: ev, colIndex: placed });
+    }
+
+    const totalCols = Math.max(1, colEnds.length);
+    for (const item of assigned) {
+      result.push({ event: item.event, colIndex: item.colIndex, totalCols });
+    }
+  }
+
+  return result;
+}
 
 const TIME_SLOTS = [
   '06:00',
@@ -89,6 +178,8 @@ export function MasterSchedule({
   events,
   onOpenAddEvent,
   onSelectEvent,
+  onEditEvent,
+  onDeleteEvent,
   onUpdateEvent,
   currentAdminRole = 'super_admin',
   tutors = [],
@@ -118,59 +209,134 @@ export function MasterSchedule({
       const existing = prev.filter((r) => r.id !== roomId);
       return [...existing, { ...base, status: nextStatus }];
     });
-    showToast('Đã cập nhật trạng thái phòng học thành công!', 'success');
   };
 
+  const todayIso = useMemo(() => getVietnamDateISO(), []);
+  const todayDate = useMemo(() => parseIsoLocalDate(todayIso), [todayIso]);
+
   const [viewMode, setViewMode] = useState<ViewMode>('week');
-  const [selectedDay, setSelectedDay] = useState<number>(2); // Default Thứ Ba
+  const [anchorDate, setAnchorDate] = useState<Date>(() => parseIsoLocalDate(getVietnamDateISO()));
   const [selectedSubject, setSelectedSubject] = useState<string>('all');
   const [selectedTutor, setSelectedTutor] = useState<string>('all');
+  const [selectedRoomFilter, setSelectedRoomFilter] = useState<string>('all');
+  const [showFilterBar, setShowFilterBar] = useState(false);
   const [selectedEventModal, setSelectedEventModal] = useState<ScheduleEvent | null>(null);
   const [isEditingMeet, setIsEditingMeet] = useState(false);
   const [editedMeetUrl, setEditedMeetUrl] = useState('');
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [draggedEvent, setDraggedEvent] = useState<ScheduleEvent | null>(null);
+  const [dragOverSlot, setDragOverSlot] = useState<{ dayDateStr: string; hour: number } | null>(null);
+  const [vnClock, setVnClock] = useState<{ hourFloat: number; label: string } | null>(null);
+
+  useEffect(() => {
+    const computeVnClock = () => {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(new Date());
+      const h = Number(parts.find((p) => p.type === 'hour')?.value ?? '8');
+      const m = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+      setVnClock({
+        hourFloat: h + m / 60,
+        label: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+      });
+    };
+    computeVnClock();
+    const timer = setInterval(computeVnClock, 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const weekStart = useMemo(() => startOfWeek(anchorDate, { weekStartsOn: 1 }), [anchorDate]);
+  const weekDays = useMemo(() => {
+    return Array.from({ length: 7 }, (_, i) => {
+      const date = addDays(weekStart, i);
+      const id = i + 1;
+      const dateStr = format(date, 'yyyy-MM-dd');
+      const ddmm = format(date, 'dd/MM');
+      return {
+        id,
+        date,
+        dateStr,
+        label: `${VN_DAY_SHORT[id]} ${format(date, 'dd')}`,
+        full: `${VN_DAY_FULL[id]}, ${ddmm}`,
+        isCurrent: isSameDay(date, todayDate),
+      };
+    });
+  }, [weekStart, todayDate]);
+
+  const selectedDay = useMemo(() => getIsoDayId(anchorDate), [anchorDate]);
+  const activeDayObj = useMemo(
+    () => weekDays.find((d) => d.id === selectedDay) || weekDays[0],
+    [weekDays, selectedDay]
+  );
+
+  const monthDaysGrid = useMemo(() => {
+    const monthStart = startOfMonth(anchorDate);
+    const monthEnd = endOfMonth(anchorDate);
+    const gridStart = startOfWeek(monthStart, { weekStartsOn: 1 });
+    const gridEnd = endOfWeek(monthEnd, { weekStartsOn: 1 });
+    return eachDayOfInterval({ start: gridStart, end: gridEnd });
+  }, [anchorDate]);
 
   const canEditSchedule = currentAdminRole === 'super_admin' || currentAdminRole === 'academic_coordinator';
 
-  // Conflict detection across all events
+  const activeEvents = useMemo(
+    () => events.filter((ev) => ev.status !== 'cancelled'),
+    [events]
+  );
+
+  // Conflict detection across all active events
   const conflictMap = useMemo(() => {
     const map = new Map<string, ScheduleConflictResult>();
-    for (let i = 0; i < events.length; i++) {
-      const ev = events[i];
-      const otherEvents = events.filter((_, idx) => idx !== i);
+    for (let i = 0; i < activeEvents.length; i++) {
+      const ev = activeEvents[i];
+      const otherEvents = activeEvents.filter((_, idx) => idx !== i);
       const res = validateSmartScheduleConflict(ev, otherEvents, availableClassrooms);
       if (res.hasConflict || res.hasClash) {
         map.set(ev.id, res);
       }
     }
     return map;
-  }, [events, availableClassrooms]);
+  }, [activeEvents, availableClassrooms]);
 
   const activeConflicts = useMemo(() => {
     return Array.from(conflictMap.entries()).map(([eventId, res]) => {
-      const ev = events.find((e) => e.id === eventId);
+      const ev = activeEvents.find((e) => e.id === eventId);
       return { event: ev, result: res };
     }).filter((item) => item.event !== undefined);
-  }, [conflictMap, events]);
+  }, [conflictMap, activeEvents]);
 
   const handleOpenEventModal = (ev: ScheduleEvent) => {
     setSelectedEventModal(ev);
     setEditedMeetUrl(ev.onlineMeetingUrl || '');
     setIsEditingMeet(false);
+    setConfirmCancelId(null);
     if (onSelectEvent) onSelectEvent(ev);
   };
 
-  const handleSaveMeetUrl = () => {
+  const handleSaveMeetUrl = async () => {
     if (!selectedEventModal) return;
+    const raw = editedMeetUrl.trim();
+    let safeUrl: string | undefined;
+    if (raw) {
+      safeUrl = sanitizeExternalUrl(raw);
+      if (!safeUrl) {
+        showToast('Link Google Meet phải bắt đầu bằng https:// hoặc http:// hợp lệ.', 'warning');
+        return;
+      }
+    }
     const updated: ScheduleEvent = {
       ...selectedEventModal,
-      onlineMeetingUrl: editedMeetUrl.trim() || 'https://meet.google.com/edu-class',
+      onlineMeetingUrl: safeUrl,
     };
     setSelectedEventModal(updated);
     if (onUpdateEvent) {
-      onUpdateEvent(updated);
+      await onUpdateEvent(updated);
     }
     setIsEditingMeet(false);
-    showToast('Đã lưu và cập nhật đường dẫn Google Meet cho buổi học!', 'success');
+    showToast('Đã lưu đường dẫn Google Meet cho buổi học!', 'success');
   };
 
   // Vietnamese subject categories
@@ -183,18 +349,85 @@ export function MasterSchedule({
     { id: 'art', label: 'Nghệ thuật' },
   ];
 
-  // Filter events by subject and tutor
+  // Filter events by subject, tutor, room (excluding cancelled)
   const filteredEvents = useMemo(() => {
-    return events.filter((ev) => {
+    return activeEvents.filter((ev) => {
       const matchSubject = selectedSubject === 'all' || ev.subject === selectedSubject;
       const matchTutor = selectedTutor === 'all' || ev.tutorId === selectedTutor;
-      return matchSubject && matchTutor;
+      const matchRoom =
+        selectedRoomFilter === 'all' ||
+        ev.room.trim().toLowerCase() === selectedRoomFilter.trim().toLowerCase();
+      return matchSubject && matchTutor && matchRoom;
     });
-  }, [events, selectedSubject, selectedTutor]);
+  }, [activeEvents, selectedSubject, selectedTutor, selectedRoomFilter]);
 
-  // Current real-time indicator coordinate: 08:40 AM
-  const currentTimeHour = 8.67;
-  const currentTimeTop = (currentTimeHour - START_HOUR) * PIXELS_PER_HOUR;
+  const matchesDay = (ev: ScheduleEvent, dayDateStr: string, dayId: number) => {
+    if (ev.dateStr) return ev.dateStr === dayDateStr;
+    return ev.dayOfWeek === dayId;
+  };
+
+  const handleShiftPeriod = (direction: -1 | 1) => {
+    if (viewMode === 'day' || viewMode === 'room_matrix') {
+      setAnchorDate((prev) => addDays(prev, direction));
+    } else if (viewMode === 'month') {
+      setAnchorDate((prev) => (direction < 0 ? subMonths(prev, 1) : addMonths(prev, 1)));
+    } else {
+      setAnchorDate((prev) => (direction < 0 ? subWeeks(prev, 1) : addWeeks(prev, 1)));
+    }
+  };
+
+  const handleDropEventToSlot = async (targetDay: { id: number; dateStr: string }, targetHour: number) => {
+    setDragOverSlot(null);
+    if (!draggedEvent || !canEditSchedule || !onUpdateEvent) {
+      setDraggedEvent(null);
+      return;
+    }
+
+    const minutesFraction = draggedEvent.startHour - Math.floor(draggedEvent.startHour);
+    const nextStartHour = Math.min(20, Math.max(START_HOUR, targetHour + minutesFraction));
+    const nextEndHour = nextStartHour + draggedEvent.durationHours;
+
+    if (
+      draggedEvent.dateStr === targetDay.dateStr &&
+      draggedEvent.dayOfWeek === targetDay.id &&
+      Math.abs(draggedEvent.startHour - nextStartHour) < 0.01
+    ) {
+      setDraggedEvent(null);
+      return;
+    }
+
+    const updated: ScheduleEvent = {
+      ...draggedEvent,
+      dayOfWeek: targetDay.id,
+      dateStr: targetDay.dateStr,
+      startHour: Number(nextStartHour.toFixed(2)),
+      startTime: formatHourFloatToTime(nextStartHour),
+      endTime: formatHourFloatToTime(nextEndHour),
+    };
+    setDraggedEvent(null);
+    await onUpdateEvent(updated);
+  };
+
+  const showRealtimeLine =
+    vnClock !== null && vnClock.hourFloat >= START_HOUR && vnClock.hourFloat <= 21;
+  const currentTimeTop = vnClock ? (vnClock.hourFloat - START_HOUR) * PIXELS_PER_HOUR : 0;
+
+  const headerDateTitle = useMemo(() => {
+    if (viewMode === 'day') {
+      return `${VN_DAY_FULL[selectedDay]}, ${format(anchorDate, 'dd/MM/yyyy')}`;
+    }
+    if (viewMode === 'month') {
+      return `Tháng ${format(anchorDate, 'M, yyyy')}`;
+    }
+    if (viewMode === 'room_matrix') {
+      return `Phòng học — ${VN_DAY_FULL[selectedDay]}, ${format(anchorDate, 'dd/MM')}`;
+    }
+    const wEnd = addDays(weekStart, 6);
+    if (weekStart.getMonth() === wEnd.getMonth()) {
+      return `${format(weekStart, 'dd')} - ${format(wEnd, 'dd')} Tháng ${format(wEnd, 'M, yyyy')}`;
+    }
+    return `${format(weekStart, 'dd/MM')} - ${format(wEnd, 'dd/MM/yyyy')}`;
+  }, [viewMode, selectedDay, anchorDate, weekStart]);
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200/80 shadow-soft overflow-hidden flex flex-col">
@@ -291,36 +524,28 @@ export function MasterSchedule({
           {/* Date Label & Prev/Next */}
           <div className="flex items-center gap-2">
             <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-              {viewMode === 'day'
-                ? DAYS_OF_WEEK.find((d) => d.id === selectedDay)?.full + ', 2025'
-                : viewMode === 'month'
-                ? 'Tháng 1, 2025'
-                : viewMode === 'room_matrix'
-                ? `Phòng học — ${DAYS_OF_WEEK.find((d) => d.id === selectedDay)?.full}`
-                : '01 - 07 Tháng 1, 2025'}
+              {headerDateTitle}
             </h2>
             <div className="flex items-center bg-slate-100 rounded-full p-0.5 ml-1">
               <button
-                onClick={() => {
-                  if (viewMode === 'day' || viewMode === 'room_matrix') {
-                    setSelectedDay((prev) => (prev > 1 ? prev - 1 : 7));
-                  } else {
-                    showToast('Đang xem dữ liệu lịch học kỳ', 'info');
-                  }
-                }}
+                type="button"
+                onClick={() => handleShiftPeriod(-1)}
                 className="w-7 h-7 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-white transition-colors"
                 title="Lùi thời gian"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <button
-                onClick={() => {
-                  if (viewMode === 'day' || viewMode === 'room_matrix') {
-                    setSelectedDay((prev) => (prev < 7 ? prev + 1 : 1));
-                  } else {
-                    showToast('Đang xem dữ liệu lịch học kỳ', 'info');
-                  }
-                }}
+                type="button"
+                onClick={() => setAnchorDate(parseIsoLocalDate(todayIso))}
+                className="px-2 h-7 rounded-full text-[11px] font-bold text-slate-600 hover:text-slate-900 hover:bg-white transition-colors"
+                title="Quay về hôm nay"
+              >
+                Hôm nay
+              </button>
+              <button
+                type="button"
+                onClick={() => handleShiftPeriod(1)}
                 className="w-7 h-7 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-white transition-colors"
                 title="Tiến thời gian"
               >
@@ -355,14 +580,15 @@ export function MasterSchedule({
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
           {/* Day Selector for Room Matrix or Day View */}
           {(viewMode === 'room_matrix' || viewMode === 'day') && (
             <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-full">
-              {DAYS_OF_WEEK.map((d) => (
+              {weekDays.map((d) => (
                 <button
+                  type="button"
                   key={d.id}
-                  onClick={() => setSelectedDay(d.id)}
+                  onClick={() => setAnchorDate(d.date)}
                   className={cn(
                     'px-2.5 py-1 text-[11px] font-bold rounded-full transition-all',
                     selectedDay === d.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-white'
@@ -399,20 +625,24 @@ export function MasterSchedule({
 
           {/* Filter button */}
           <button
-            onClick={() => showToast('Đang áp dụng bộ lọc nâng cao theo Phòng học & Giảng viên', 'info')}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200/90 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-full transition-colors shadow-soft"
+            type="button"
+            onClick={() => setShowFilterBar((prev) => !prev)}
+            className={cn(
+              'flex items-center gap-1.5 px-3 py-1.5 border text-xs font-semibold rounded-full transition-colors shadow-soft',
+              showFilterBar || selectedRoomFilter !== 'all' || selectedSubject !== 'all' || selectedTutor !== 'all'
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white border-slate-200/90 hover:bg-slate-50 text-slate-700'
+            )}
           >
             <Filter className="w-3.5 h-3.5" />
             <span>Bộ lọc</span>
-            <span className="w-4 h-4 rounded-full bg-slate-900 text-white text-[10px] flex items-center justify-center font-bold">
-              {selectedSubject !== 'all' || selectedTutor !== 'all' ? '!' : '✓'}
-            </span>
           </button>
 
           {/* + Add Event button */}
           {canEditSchedule ? (
             <button
-              onClick={onOpenAddEvent}
+              type="button"
+              onClick={() => onOpenAddEvent({ dateStr: activeDayObj.dateStr })}
               className="flex items-center gap-1.5 px-4 py-1.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-full transition-all shadow-soft active:scale-95"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -430,6 +660,59 @@ export function MasterSchedule({
         </div>
       </div>
 
+      {/* Expandable Room & Subject Filter Bar */}
+      {showFilterBar && (
+        <div className="px-6 py-3 bg-[#FBF9F5] border-b border-slate-100 flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-slate-600">Môn học:</span>
+            <select
+              value={selectedSubject}
+              onChange={(e) => setSelectedSubject(e.target.value)}
+              className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 font-semibold text-slate-700"
+            >
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-slate-600">Phòng học:</span>
+            <select
+              value={selectedRoomFilter}
+              onChange={(e) => setSelectedRoomFilter(e.target.value)}
+              className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 font-semibold text-slate-700"
+            >
+              <option value="all">Tất cả phòng ({availableClassrooms.length})</option>
+              {availableClassrooms.map((r) => (
+                <option key={r.id} value={r.name}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {(selectedSubject !== 'all' || selectedTutor !== 'all' || selectedRoomFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSubject('all');
+                setSelectedTutor('all');
+                setSelectedRoomFilter('all');
+              }}
+              className="px-3 py-1 rounded-full bg-rose-50 text-rose-700 font-bold hover:bg-rose-100"
+            >
+              Xóa bộ lọc
+            </button>
+          )}
+          <span className="ml-auto text-[11px] text-slate-500 font-medium">
+            {canEditSchedule && viewMode === 'week'
+              ? 'Mẹo: Kéo thả thẻ ca học sang ô giờ/ngày khác để đổi lịch nhanh.'
+              : `Hiển thị ${filteredEvents.length} ca học đang hoạt động`}
+          </span>
+        </div>
+      )}
+
       {/* ========================================================================= */}
       {/* VIEW 1: WEEK VIEW (MODERN 7-DAY GRID WITH SHADOW-SOFT CARDS)               */}
       {/* ========================================================================= */}
@@ -441,9 +724,9 @@ export function MasterSchedule({
               <div className="p-3 text-center text-xs font-bold text-slate-400 border-r border-slate-100 flex items-center justify-center">
                 Giờ
               </div>
-              {DAYS_OF_WEEK.map((day) => (
+              {weekDays.map((day) => (
                 <div
-                  key={day.id}
+                  key={day.dateStr}
                   className={cn(
                     'p-3 text-center text-xs font-bold border-r border-slate-100 last:border-r-0 flex flex-col items-center justify-center transition-colors',
                     day.isCurrent ? 'bg-slate-50/60' : 'text-slate-600'
@@ -476,44 +759,91 @@ export function MasterSchedule({
               </div>
 
               {/* 7 Day Columns */}
-              {DAYS_OF_WEEK.map((day) => (
-                <div
-                  key={day.id}
-                  className={cn(
-                    'relative border-r border-slate-100 last:border-r-0 divide-y divide-slate-100/60 min-h-full',
-                    day.isCurrent ? 'bg-slate-50/20' : ''
-                  )}
-                >
-                  {/* Horizontal Grid lines */}
-                  {TIME_SLOTS.map((time) => (
-                    <div
-                      key={time}
-                      style={{ height: `${PIXELS_PER_HOUR}px` }}
-                      className="w-full hover:bg-slate-50/40 transition-colors"
-                    />
-                  ))}
+              {weekDays.map((day) => {
+                const dayEvents = filteredEvents.filter((ev) => matchesDay(ev, day.dateStr, day.id));
+                const positionedEvents = layoutOverlappingDayEvents(dayEvents);
 
-                  {/* Day events mapped to absolute coordinates */}
-                  {filteredEvents
-                    .filter((ev) => ev.dayOfWeek === day.id)
-                    .map((ev) => {
+                return (
+                  <div
+                    key={day.dateStr}
+                    className={cn(
+                      'relative border-r border-slate-100 last:border-r-0 divide-y divide-slate-100/60 min-h-full',
+                      day.isCurrent ? 'bg-slate-50/20' : ''
+                    )}
+                  >
+                    {/* Horizontal Grid lines + Drop Targets */}
+                    {TIME_SLOTS.map((time, slotIdx) => {
+                      const slotHour = START_HOUR + slotIdx;
+                      const isOverThisSlot =
+                        dragOverSlot?.dayDateStr === day.dateStr && dragOverSlot?.hour === slotHour;
+                      return (
+                        <div
+                          key={time}
+                          style={{ height: `${PIXELS_PER_HOUR}px` }}
+                          onDragOver={(e) => {
+                            if (!canEditSchedule || !draggedEvent) return;
+                            e.preventDefault();
+                            if (dragOverSlot?.dayDateStr !== day.dateStr || dragOverSlot?.hour !== slotHour) {
+                              setDragOverSlot({ dayDateStr: day.dateStr, hour: slotHour });
+                            }
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverSlot?.dayDateStr === day.dateStr && dragOverSlot?.hour === slotHour) {
+                              setDragOverSlot(null);
+                            }
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            handleDropEventToSlot({ id: day.id, dateStr: day.dateStr }, slotHour);
+                          }}
+                          onDoubleClick={() => {
+                            if (!canEditSchedule) return;
+                            onOpenAddEvent({
+                              dateStr: day.dateStr,
+                              startTime: time,
+                            });
+                          }}
+                          className={cn(
+                            'w-full transition-colors',
+                            isOverThisSlot ? 'bg-amber-100/70 ring-1 ring-inset ring-amber-400' : 'hover:bg-slate-50/40'
+                          )}
+                        />
+                      );
+                    })}
+
+                    {/* Day events mapped to absolute coordinates with overlap column splitting */}
+                    {positionedEvents.map(({ event: ev, colIndex, totalCols }) => {
                       const topPx = (ev.startHour - START_HOUR) * PIXELS_PER_HOUR;
                       const heightPx = Math.max(ev.durationHours * PIXELS_PER_HOUR - 4, 52);
                       const colors = getSubjectColor(ev.subject);
                       const conflict = conflictMap.get(ev.id);
+                      const widthExpr = `calc((100% - 10px) / ${totalCols} - 2px)`;
+                      const leftExpr = `calc(5px + ((100% - 10px) * ${colIndex} / ${totalCols}))`;
 
                       return (
                         <div
                           key={ev.id}
+                          draggable={canEditSchedule}
+                          onDragStart={(e) => {
+                            if (!canEditSchedule) return;
+                            setDraggedEvent(ev);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', ev.id);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedEvent(null);
+                            setDragOverSlot(null);
+                          }}
                           onClick={() => handleOpenEventModal(ev)}
                           style={{
                             top: `${topPx}px`,
                             height: `${heightPx}px`,
-                            width: 'calc(100% - 10px)',
-                            left: '5px',
+                            width: widthExpr,
+                            left: leftExpr,
                           }}
                           className={cn(
-                            'absolute z-10 p-2.5 rounded-2xl border transition-all cursor-pointer shadow-soft hover:shadow-float hover:scale-[1.01] flex flex-col justify-between overflow-hidden',
+                            'absolute z-10 p-2 rounded-2xl border transition-all cursor-pointer shadow-soft hover:shadow-float hover:z-20 flex flex-col justify-between overflow-hidden',
+                            draggedEvent?.id === ev.id ? 'opacity-50 scale-95' : 'hover:scale-[1.01]',
                             conflict ? 'bg-rose-50 border-rose-400 text-rose-900 ring-2 ring-rose-300' : cn(colors.bg, colors.border, colors.text)
                           )}
                         >
@@ -538,6 +868,7 @@ export function MasterSchedule({
                                   </span>
                                 )}
                                 <button
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     handleOpenEventModal(ev);
@@ -557,7 +888,7 @@ export function MasterSchedule({
                             <span className="truncate opacity-90 font-medium">
                               {ev.tutorName} • {ev.room}
                             </span>
-                            {ev.status === 'confirmed' && !conflict && (
+                            {ev.status === 'confirmed' && !conflict && totalCols === 1 && (
                               <span className="bg-white/80 backdrop-blur-sm text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0 border border-emerald-200">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                                 Đã xác nhận
@@ -567,19 +898,22 @@ export function MasterSchedule({
                         </div>
                       );
                     })}
-                </div>
-              ))}
+                  </div>
+                );
+              })}
 
-              {/* REAL-TIME HORIZONTAL INDICATOR 08:40 */}
-              <div
-                style={{ top: `${currentTimeTop}px` }}
-                className="absolute left-0 right-0 z-30 pointer-events-none flex items-center"
-              >
-                <div className="bg-black text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-soft ml-14 pointer-events-auto">
-                  08:40
+              {/* REAL-TIME HORIZONTAL INDICATOR */}
+              {showRealtimeLine && vnClock && (
+                <div
+                  style={{ top: `${currentTimeTop}px` }}
+                  className="absolute left-0 right-0 z-30 pointer-events-none flex items-center"
+                >
+                  <div className="bg-black text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-soft ml-14 pointer-events-auto">
+                    {vnClock.label}
+                  </div>
+                  <div className="h-[2px] bg-black/90 flex-1 relative shadow-xs" />
                 </div>
-                <div className="h-[2px] bg-black/90 flex-1 relative shadow-xs" />
-              </div>
+              )}
             </div>
           </div>
         </div>
@@ -593,15 +927,16 @@ export function MasterSchedule({
           <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                Chi tiết Lịch Dạy & Phòng Học — {DAYS_OF_WEEK.find((d) => d.id === selectedDay)?.full}
+                Chi tiết Lịch Dạy & Phòng Học — {activeDayObj.full}
               </h3>
               <p className="text-xs text-slate-500">
-                Tổng cộng {filteredEvents.filter((e) => e.dayOfWeek === selectedDay).length} ca học trong ngày
+                Tổng cộng {filteredEvents.filter((e) => matchesDay(e, activeDayObj.dateStr, activeDayObj.id)).length} ca học trong ngày
               </p>
             </div>
             {canEditSchedule && (
               <button
-                onClick={onOpenAddEvent}
+                type="button"
+                onClick={() => onOpenAddEvent({ dateStr: activeDayObj.dateStr })}
                 className="px-3.5 py-1.5 bg-slate-900 hover:bg-black text-white rounded-full text-xs font-bold flex items-center gap-1.5 shadow-soft transition-all"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -611,15 +946,15 @@ export function MasterSchedule({
           </div>
 
           <div className="space-y-3">
-            {filteredEvents.filter((ev) => ev.dayOfWeek === selectedDay).length === 0 ? (
+            {filteredEvents.filter((ev) => matchesDay(ev, activeDayObj.dateStr, activeDayObj.id)).length === 0 ? (
               <div className="text-center py-16 bg-slate-50 rounded-3xl border border-slate-200/70">
                 <CalendarIcon className="w-10 h-10 text-slate-300 mx-auto mb-2" />
                 <p className="text-sm font-bold text-slate-700">Chưa có ca học nào được xếp vào ngày này</p>
-                <p className="text-xs text-slate-500 mt-1">Bấm nút "+ Xếp ca học hôm nay" để bắt đầu xếp lịch mới</p>
+                <p className="text-xs text-slate-500 mt-1">Bấm nút &quot;+ Xếp ca học hôm nay&quot; để bắt đầu xếp lịch mới</p>
               </div>
             ) : (
               filteredEvents
-                .filter((ev) => ev.dayOfWeek === selectedDay)
+                .filter((ev) => matchesDay(ev, activeDayObj.dateStr, activeDayObj.id))
                 .sort((a, b) => a.startHour - b.startHour)
                 .map((ev) => {
                   const colors = getSubjectColor(ev.subject);
@@ -627,6 +962,7 @@ export function MasterSchedule({
                   const matchedClassroom = availableClassrooms.find((c) => c.name === ev.room);
                   const capacity = ev.roomCapacity || matchedClassroom?.capacity || 20;
                   const enrolledCount = ev.studentIds?.length || ev.studentNames?.length || 0;
+                  const safeMeet = sanitizeExternalUrl(ev.onlineMeetingUrl);
 
                   return (
                     <div
@@ -686,9 +1022,9 @@ export function MasterSchedule({
 
                       {/* Right action badges */}
                       <div className="flex items-center gap-2">
-                        {ev.onlineMeetingUrl && (
+                        {safeMeet && (
                           <a
-                            href={ev.onlineMeetingUrl}
+                            href={safeMeet}
                             target="_blank"
                             rel="noreferrer"
                             onClick={(e) => e.stopPropagation()}
@@ -698,9 +1034,16 @@ export function MasterSchedule({
                             <span>Vào Meet</span>
                           </a>
                         )}
-                        <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1">
+                        <span
+                          className={cn(
+                            'px-3 py-1 rounded-full border text-xs font-bold flex items-center gap-1',
+                            ev.status === 'pending'
+                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          )}
+                        >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          Đã xác nhận
+                          {ev.status === 'pending' ? 'Chờ xác nhận' : 'Đã xác nhận'}
                         </span>
                       </div>
                     </div>
@@ -712,7 +1055,7 @@ export function MasterSchedule({
       )}
 
       {/* ========================================================================= */}
-      {/* VIEW 3: MONTH VIEW (FULL MONTH CALENDAR GRID WITH EVENT BADGES)           */}
+      {/* VIEW 3: MONTH VIEW (DYNAMIC CALENDAR GRID WITH EVENT BADGES)              */}
       {/* ========================================================================= */}
       {viewMode === 'month' && (
         <div className="p-6">
@@ -727,44 +1070,43 @@ export function MasterSchedule({
             <span>Chủ Nhật</span>
           </div>
 
-          {/* 35 Day Cells Grid for Jan 2025 (Day 1 is Wed, so 2 offset cells from Dec) */}
           <div className="grid grid-cols-7 gap-2">
-            {/* Dec 30 & 31 padding cells */}
-            <div className="h-28 rounded-2xl p-2 bg-slate-50/50 border border-slate-100 text-slate-300 text-xs font-bold">
-              30/12
-            </div>
-            <div className="h-28 rounded-2xl p-2 bg-slate-50/50 border border-slate-100 text-slate-300 text-xs font-bold">
-              31/12
-            </div>
-
-            {/* 31 Days of January */}
-            {Array.from({ length: 31 }, (_, idx) => {
-              const dayNum = idx + 1;
-              // Day of week in Jan 2025: Day 1 is Wed (id: 3)
-              const dayOfWeekId = ((idx + 2) % 7) + 1;
-              const isToday = dayNum === 2; // Jan 2
-              const dayEvents = filteredEvents.filter((ev) => ev.dayOfWeek === dayOfWeekId);
+            {monthDaysGrid.map((cellDate) => {
+              const inCurrentMonth = isSameMonth(cellDate, anchorDate);
+              const cellDateStr = format(cellDate, 'yyyy-MM-dd');
+              const cellDayId = getIsoDayId(cellDate);
+              const isTodayCell = isSameDay(cellDate, todayDate);
+              const dayEvents = filteredEvents.filter((ev) => matchesDay(ev, cellDateStr, cellDayId));
 
               return (
                 <div
-                  key={dayNum}
+                  key={cellDateStr}
                   onClick={() => {
-                    setSelectedDay(dayOfWeekId);
+                    setAnchorDate(cellDate);
                     setViewMode('day');
                   }}
                   className={cn(
                     'h-28 rounded-2xl p-2 border transition-all cursor-pointer flex flex-col justify-between overflow-hidden group hover:shadow-soft hover:border-slate-400',
-                    isToday ? 'bg-amber-50/40 border-amber-300 ring-2 ring-amber-200/60' : 'bg-white border-slate-200/80'
+                    !inCurrentMonth && 'bg-slate-50/50 border-slate-100 opacity-60',
+                    isTodayCell
+                      ? 'bg-amber-50/40 border-amber-300 ring-2 ring-amber-200/60'
+                      : inCurrentMonth
+                      ? 'bg-white border-slate-200/80'
+                      : ''
                   )}
                 >
                   <div className="flex items-center justify-between">
                     <span
                       className={cn(
                         'w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold',
-                        isToday ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700'
+                        isTodayCell
+                          ? 'bg-slate-900 text-white shadow-xs'
+                          : inCurrentMonth
+                          ? 'text-slate-700'
+                          : 'text-slate-400'
                       )}
                     >
-                      {dayNum}
+                      {format(cellDate, 'd')}
                     </span>
                     {dayEvents.length > 0 && (
                       <span className="text-[10px] font-bold text-slate-500 group-hover:text-slate-900">
@@ -805,14 +1147,6 @@ export function MasterSchedule({
                 </div>
               );
             })}
-
-            {/* Feb 1 & 2 trailing cells */}
-            <div className="h-28 rounded-2xl p-2 bg-slate-50/50 border border-slate-100 text-slate-300 text-xs font-bold">
-              01/02
-            </div>
-            <div className="h-28 rounded-2xl p-2 bg-slate-50/50 border border-slate-100 text-slate-300 text-xs font-bold">
-              02/02
-            </div>
           </div>
         </div>
       )}
@@ -828,7 +1162,7 @@ export function MasterSchedule({
               <div>
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-slate-600" />
-                  <span>Ma Trận Điều Phối Phòng Học — {DAYS_OF_WEEK.find((d) => d.id === selectedDay)?.full}</span>
+                  <span>Ma Trận Điều Phối Phòng Học — {activeDayObj.full}</span>
                 </h3>
                 <p className="text-xs text-slate-500">
                   Phát hiện trực quan các khung giờ trống và ngăn ngừa xếp trùng phòng học vật lý
@@ -940,13 +1274,20 @@ export function MasterSchedule({
 
                     {/* 7 Time Slot Cells for this room */}
                     {MATRIX_TIME_SLOTS.map((slot) => {
-                      // Find if an event is scheduled in this room on selectedDay and overlaps this slot
+                      const firstOnlineId = availableClassrooms.find((c) => c.type === 'online')?.id;
                       const occupiedEvent = filteredEvents.find((ev) => {
-                        if (ev.dayOfWeek !== selectedDay) return false;
-                        const matchRoom =
-                          ev.room.trim().toLowerCase() === roomItem.name.trim().toLowerCase() ||
-                          (roomItem.type === 'online' && ev.room.toLowerCase().includes('online'));
-                        if (!matchRoom) return false;
+                        if (!matchesDay(ev, activeDayObj.dateStr, activeDayObj.id)) return false;
+                        const evRoomLower = ev.room.trim().toLowerCase();
+                        const exactMatch = evRoomLower === roomItem.name.trim().toLowerCase();
+                        const hasExactInCatalog = availableClassrooms.some(
+                          (c) => c.name.trim().toLowerCase() === evRoomLower
+                        );
+                        const fallbackOnline =
+                          !hasExactInCatalog &&
+                          roomItem.type === 'online' &&
+                          roomItem.id === firstOnlineId &&
+                          evRoomLower.includes('online');
+                        if (!exactMatch && !fallbackOnline) return false;
 
                         const evStart = ev.startHour;
                         const evEnd = ev.startHour + ev.durationHours;
@@ -955,7 +1296,7 @@ export function MasterSchedule({
 
                       const conflict = occupiedEvent ? conflictMap.get(occupiedEvent.id) : undefined;
                       const enrolledCount = occupiedEvent
-                        ? occupiedEvent.studentIds?.length || occupiedEvent.studentNames?.length || 2
+                        ? occupiedEvent.studentIds?.length || occupiedEvent.studentNames?.length || 0
                         : 0;
                       const isOverCapacity = enrolledCount > roomItem.capacity;
 
@@ -978,7 +1319,6 @@ export function MasterSchedule({
                               <span className="text-[9px] text-amber-700 font-medium z-10">Tạm dừng xếp lịch</span>
                             </div>
                           ) : occupiedEvent ? (
-                            // OCCUPIED SLOT CARD
                             <div
                               onClick={() => handleOpenEventModal(occupiedEvent)}
                               className={cn(
@@ -1022,7 +1362,6 @@ export function MasterSchedule({
                               </div>
                             </div>
                           ) : (
-                            // EMPTY SLOT WITH "+ XẾP LỚP" ACTION
                             <div className="h-full rounded-2xl border border-dashed border-slate-200 hover:border-slate-400 bg-slate-50/40 hover:bg-slate-50 transition-all p-2 flex flex-col items-center justify-center text-center group">
                               <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60 mb-1">
                                 Trống
@@ -1032,7 +1371,11 @@ export function MasterSchedule({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    onOpenAddEvent();
+                                    onOpenAddEvent({
+                                      room: roomItem.name,
+                                      dateStr: activeDayObj.dateStr,
+                                      startTime: slot.label.split(' - ')[0],
+                                    });
                                   }}
                                   className="text-[10px] font-bold text-slate-500 group-hover:text-slate-900 group-hover:underline flex items-center gap-0.5 transition-colors"
                                 >
@@ -1054,9 +1397,12 @@ export function MasterSchedule({
       )}
 
       {/* ========================================================================= */}
-      {/* INTERACTIVE EVENT DETAIL MODAL (100% VIETNAMESE LOCALIZED)                 */}
+      {/* INTERACTIVE EVENT DETAIL MODAL                                             */}
       {/* ========================================================================= */}
-      {selectedEventModal && (
+      {selectedEventModal && (() => {
+        const safeModalMeetUrl = sanitizeExternalUrl(selectedEventModal.onlineMeetingUrl);
+        const safeModalDocUrl = sanitizeExternalUrl(selectedEventModal.documentUrl);
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in">
           <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-float border border-slate-100 space-y-4">
             <div className="flex items-start justify-between">
@@ -1069,6 +1415,7 @@ export function MasterSchedule({
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedEventModal(null)}
                 className="text-slate-400 hover:text-slate-700 p-1 text-sm font-bold"
               >
@@ -1076,7 +1423,6 @@ export function MasterSchedule({
               </button>
             </div>
 
-            {/* Conflict Warning inside Modal */}
             {conflictMap.has(selectedEventModal.id) && (
               <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -1090,7 +1436,11 @@ export function MasterSchedule({
             <div className="space-y-2.5 text-xs text-slate-600 bg-slate-50 p-4 rounded-2xl border border-slate-100">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-slate-400" />
-                <span>Thời gian: <strong>{selectedEventModal.startTime} - {selectedEventModal.endTime}</strong> ({DAYS_OF_WEEK.find((d) => d.id === selectedEventModal.dayOfWeek)?.full || `Thứ ${selectedEventModal.dayOfWeek + 1}`})</span>
+                <span>
+                  Thời gian: <strong>{selectedEventModal.startTime} - {selectedEventModal.endTime}</strong>{' '}
+                  ({VN_DAY_FULL[selectedEventModal.dayOfWeek] || 'Lịch tuần'}
+                  {selectedEventModal.dateStr ? `, ${selectedEventModal.dateStr}` : ''})
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <User className="w-4 h-4 text-slate-400" />
@@ -1103,13 +1453,18 @@ export function MasterSchedule({
               <div className="flex items-center gap-2">
                 <Users className="w-4 h-4 text-slate-400" />
                 <span>
-                  Sĩ số: <strong>{selectedEventModal.studentIds?.length || selectedEventModal.studentNames?.length || 2}</strong>
+                  Sĩ số: <strong>{selectedEventModal.studentIds?.length || selectedEventModal.studentNames?.length || 0}</strong>
                   {selectedEventModal.roomCapacity && ` / tối đa ${selectedEventModal.roomCapacity} chỗ`}
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Trạng thái: <strong className="text-emerald-700">Đã xác nhận</strong></span>
+                <span>
+                  Trạng thái:{' '}
+                  <strong className={selectedEventModal.status === 'pending' ? 'text-amber-700' : 'text-emerald-700'}>
+                    {selectedEventModal.status === 'pending' ? 'Chờ xác nhận' : 'Đã xác nhận'}
+                  </strong>
+                </span>
               </div>
             </div>
 
@@ -1179,11 +1534,11 @@ export function MasterSchedule({
               ) : (
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-600 truncate font-mono text-[11px] max-w-[240px]">
-                    {selectedEventModal.onlineMeetingUrl || 'Chưa thiết lập link Google Meet'}
+                    {safeModalMeetUrl || 'Chưa thiết lập link Google Meet'}
                   </span>
-                  {selectedEventModal.onlineMeetingUrl && (
+                  {safeModalMeetUrl && (
                     <a
-                      href={selectedEventModal.onlineMeetingUrl}
+                      href={safeModalMeetUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="shrink-0 ml-2 px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] flex items-center gap-1 shadow-xs"
@@ -1196,10 +1551,61 @@ export function MasterSchedule({
               )}
             </div>
 
-            <div className="flex items-center gap-2 pt-2">
-              {selectedEventModal.onlineMeetingUrl && (
+            {canEditSchedule && (onEditEvent || onDeleteEvent) && (
+              <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+                {onEditEvent && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = selectedEventModal;
+                      setSelectedEventModal(null);
+                      onEditEvent(target);
+                    }}
+                    className="flex-1 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Chỉnh sửa ca học
+                  </button>
+                )}
+                {onDeleteEvent && (
+                  confirmCancelId === selectedEventModal.id ? (
+                    <div className="flex-1 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onDeleteEvent(selectedEventModal.id);
+                          setSelectedEventModal(null);
+                        }}
+                        className="flex-1 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                      >
+                        Xác nhận hủy
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCancelId(null)}
+                        className="px-3 py-2 rounded-full bg-slate-100 text-slate-600 text-xs font-bold"
+                      >
+                        Giữ
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelId(selectedEventModal.id)}
+                      className="flex-1 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center justify-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Hủy ca học
+                    </button>
+                  )
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              {safeModalMeetUrl && (
                 <a
-                  href={selectedEventModal.onlineMeetingUrl}
+                  href={safeModalMeetUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="flex-1 py-2 rounded-full bg-slate-900 hover:bg-black text-white text-xs font-semibold text-center flex items-center justify-center gap-1.5 shadow-soft"
@@ -1208,19 +1614,22 @@ export function MasterSchedule({
                   Vào phòng Online
                 </a>
               )}
-              {selectedEventModal.documentUrl && (
-                <button
-                  onClick={() => showToast('Mở tài liệu bài giảng chuyên đề', 'info')}
+              {safeModalDocUrl && (
+                <a
+                  href={safeModalDocUrl}
+                  target="_blank"
+                  rel="noreferrer"
                   className="flex-1 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   Tài liệu học
-                </button>
+                </a>
               )}
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

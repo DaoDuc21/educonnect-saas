@@ -51,6 +51,38 @@ CREATE TABLE IF NOT EXISTS users (
     deleted_at TIMESTAMPTZ
 );
 
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(50) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    ip_address VARCHAR(45),
+    user_agent TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS role_permissions (
+    id VARCHAR(50) PRIMARY KEY,
+    module VARCHAR(100) NOT NULL,
+    action VARCHAR(100) NOT NULL,
+    label VARCHAR(255) NOT NULL,
+    description TEXT,
+    super_admin BOOLEAN NOT NULL DEFAULT TRUE,
+    academic_coordinator BOOLEAN NOT NULL DEFAULT FALSE,
+    admissions BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS tutor_availability (
+    id SERIAL PRIMARY KEY,
+    tutor_id VARCHAR(50) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day_of_week INT NOT NULL CHECK (day_of_week BETWEEN 1 AND 7),
+    slot_code VARCHAR(30) NOT NULL,
+    start_time VARCHAR(10) NOT NULL,
+    end_time VARCHAR(10) NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (tutor_id, day_of_week, slot_code)
+);
+
 CREATE TABLE IF NOT EXISTS classrooms (
     id VARCHAR(50) PRIMARY KEY,
     branch_id VARCHAR(50) DEFAULT 'branch-main' REFERENCES branches(id) ON DELETE CASCADE,
@@ -168,7 +200,8 @@ CREATE TABLE IF NOT EXISTS course_registrations (
     approved_at TIMESTAMPTZ,
     approved_by VARCHAR(100),
     assigned_room VARCHAR(100),
-    payment_status VARCHAR(20) DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'paid')),
+    rejection_reason TEXT,
+    payment_status VARCHAR(20) DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'verifying', 'paid')),
     payment_code VARCHAR(50) NOT NULL,
     paid_at TIMESTAMPTZ,
     current_step INT DEFAULT 1,
@@ -203,6 +236,8 @@ CREATE TABLE IF NOT EXISTS schedule_events (
     online_meeting_url TEXT,
     document_url TEXT,
     description TEXT,
+    whiteboard_data JSONB DEFAULT '{"strokes":[]}'::jsonb,
+    slides_data JSONB DEFAULT '[]'::jsonb,
     version INT DEFAULT 1,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
@@ -217,11 +252,12 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     date VARCHAR(15) NOT NULL,
     status VARCHAR(20) NOT NULL CHECK (status IN ('present', 'late', 'absent')),
     remarks TEXT DEFAULT '',
-    comprehension_rating INT DEFAULT 5 CHECK (comprehension_rating BETWEEN 1 AND 5),
+    comprehension_rating INT DEFAULT 5 CHECK (comprehension_rating BETWEEN 0 AND 5),
     homework_score NUMERIC(4, 1),
     version INT DEFAULT 1,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (session_id, student_id)
 );
 
 -- ----------------------------------------------------------------------------
@@ -236,7 +272,7 @@ CREATE TABLE IF NOT EXISTS tuition_invoices (
     amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
     discount_amount NUMERIC(12, 2) DEFAULT 0,
     due_date VARCHAR(20) NOT NULL,
-    status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('paid', 'pending', 'overdue')),
+    status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('paid', 'pending', 'overdue', 'verifying', 'cancelled')),
     payment_date VARCHAR(20),
     payment_code VARCHAR(50) NOT NULL,
     sessions_count INT NOT NULL DEFAULT 24,
@@ -286,7 +322,8 @@ CREATE TABLE IF NOT EXISTS homework_submissions (
     graded_by VARCHAR(100),
     version INT DEFAULT 1,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (homework_id, student_id)
 );
 
 -- ----------------------------------------------------------------------------
@@ -297,6 +334,9 @@ CREATE TABLE IF NOT EXISTS quizzes (
     course_id VARCHAR(50) NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
     course_title VARCHAR(255) NOT NULL,
     subject VARCHAR(50) NOT NULL,
+    tutor_id VARCHAR(50) REFERENCES users(id) ON DELETE SET NULL,
+    status VARCHAR(20) DEFAULT 'published' CHECK (status IN ('draft', 'published', 'archived')),
+    max_attempts INT DEFAULT 2,
     title VARCHAR(255) NOT NULL,
     description TEXT,
     duration_minutes INT NOT NULL DEFAULT 45,
@@ -355,8 +395,9 @@ CREATE TABLE IF NOT EXISTS admissions_leads (
     desired_course VARCHAR(255) NOT NULL,
     consultant_id VARCHAR(50) REFERENCES users(id) ON DELETE SET NULL,
     consultant_name VARCHAR(150),
-    status VARCHAR(30) DEFAULT 'consulting' CHECK (status IN ('consulting', 'trial_lesson', 'enrolled', 'pending_provision', 'provisioned')),
+    status VARCHAR(30) DEFAULT 'consulting' CHECK (status IN ('consulting', 'trial_lesson', 'enrolled', 'pending_provision', 'provisioned', 'rejected')),
     notes TEXT,
+    rejection_reason TEXT,
     requested_at TIMESTAMPTZ,
     provisioned_at TIMESTAMPTZ,
     version INT DEFAULT 1,
@@ -378,7 +419,9 @@ CREATE TABLE IF NOT EXISTS app_notifications (
     target_tab VARCHAR(50),
     action_url TEXT,
     entity_id VARCHAR(50),
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    version INT DEFAULT 1,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS course_resources (
@@ -393,9 +436,11 @@ CREATE TABLE IF NOT EXISTS course_resources (
     duration VARCHAR(50),
     description TEXT,
     uploaded_by VARCHAR(100),
+    uploaded_by_id VARCHAR(50) REFERENCES users(id) ON DELETE SET NULL,
     grade_level VARCHAR(50),
     subject VARCHAR(50),
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- ----------------------------------------------------------------------------
@@ -431,7 +476,9 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     attachment_url TEXT,
     attachment_name VARCHAR(255),
     is_read BOOLEAN DEFAULT FALSE,
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    version INT DEFAULT 1,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- ----------------------------------------------------------------------------

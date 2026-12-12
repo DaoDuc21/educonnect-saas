@@ -141,20 +141,18 @@ export function CourseEnrollmentModal({
     showToast('Đã gửi thông tin lớp học lên Ban Học Vụ trung tâm!', 'info');
   };
 
-  // STEP 4 COMPLETE PAYMENT -> ENROLL COURSE
+  // STEP 4 CONFIRM TRANSFER -> SEND TO VERIFYING (ACCOUNTANT CONFIRMS)
   const handleCompletePayment = () => {
     if (!registrationData) return;
 
     const completedReg: CourseRegistration = {
       ...registrationData,
-      paymentStatus: 'paid',
-      paidAt: new Date().toLocaleString('vi-VN'),
+      paymentStatus: 'verifying',
       currentStep: 4,
     };
 
     setRegistrationData(completedReg);
     onCompleteEnrollment(completedReg);
-    showToast(`Thanh toán thành công! Khóa học "${selectedCourse.title}" đã chính thức được kích hoạt.`, 'success');
     onClose();
   };
 

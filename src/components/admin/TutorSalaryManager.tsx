@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import { Tutor } from '@/types';
+import { formatVND } from '@/lib/utils';
+import { useToast } from '../shared/ToastNotification';
 import { 
   DollarSign, 
   CheckCircle2, 
@@ -35,6 +37,7 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
   onBatchApproveSalaries,
   isSuperAdmin,
 }) => {
+  const { showToast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending_approval' | 'approved' | 'paid'>('all');
   
@@ -43,9 +46,8 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
   const [editRateValue, setEditRateValue] = useState<number>(350000);
   const [editNotesValue, setEditNotesValue] = useState<string>('');
 
-  const formatVND = (amount: number) => {
-    return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
-  };
+  const now = new Date();
+  const currentMonthLabel = `Tháng ${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
 
   const handleStartEdit = (tutor: Tutor) => {
     setEditingTutorId(tutor.id);
@@ -54,9 +56,11 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
   };
 
   const handleSaveEdit = (tutorId: string) => {
-    if (editRateValue > 0) {
-      onUpdateHourlyRate(tutorId, editRateValue, editNotesValue);
+    if (!Number.isFinite(editRateValue) || editRateValue <= 0) {
+      showToast('Đơn giá giờ dạy phải là số dương hợp lệ (> 0 VNĐ)!', 'warning');
+      return;
     }
+    onUpdateHourlyRate(tutorId, editRateValue, editNotesValue);
     setEditingTutorId(null);
   };
 
@@ -68,7 +72,11 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
     const matchesSearch = 
       tutor.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       tutor.subject.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || tutor.salaryStatus === statusFilter;
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'pending_approval'
+        ? !tutor.salaryStatus || tutor.salaryStatus === 'pending_approval'
+        : tutor.salaryStatus === statusFilter);
     return matchesSearch && matchesStatus;
   });
 
@@ -101,7 +109,7 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
       'BẢNG THANH TOÁN THÙ LAO GIA SƯ & GIẢNG VIÊN',
       TUTOR_PAYROLL_COLUMNS,
       filteredTutors,
-      'Kỳ thanh toán: Tháng 09/2026 • Đơn vị tiền tệ: VNĐ • Trạng thái: Dữ liệu hệ thống xác thực'
+      `Kỳ thanh toán: ${currentMonthLabel} • Đơn vị tiền tệ: VNĐ • Trạng thái: Dữ liệu hệ thống xác thực`
     );
   };
 
@@ -117,7 +125,7 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
             <h2 className="text-xl font-bold text-slate-900">Quản Lý Đơn Giá & Duyệt Bảng Lương Giảng Viên</h2>
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Kỳ thanh toán: <strong className="text-slate-800">Tháng 09/2026</strong> • Điều chỉnh đơn giá tiết dạy và phê duyệt thù lao trước ngày 10 hàng tháng.
+            Kỳ thanh toán: <strong className="text-slate-800">{currentMonthLabel}</strong> • Điều chỉnh đơn giá tiết dạy và phê duyệt thù lao trước ngày 10 hàng tháng.
           </p>
         </div>
 
@@ -299,6 +307,7 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
                           <div className="flex items-center gap-1.5">
                             <input
                               type="number"
+                              min={0}
                               step="10000"
                               value={editRateValue}
                               onChange={(e) => setEditRateValue(Number(e.target.value))}
@@ -306,6 +315,7 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
                             />
                             <span className="text-xs text-slate-500">đ/h</span>
                             <button
+                              type="button"
                               onClick={() => handleSaveEdit(tutor.id)}
                               className="p-1 bg-emerald-600 text-white rounded-md hover:bg-emerald-700"
                               title="Lưu đơn giá"
@@ -313,6 +323,7 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
                               <Check className="w-3.5 h-3.5" />
                             </button>
                             <button
+                              type="button"
                               onClick={handleCancelEdit}
                               className="p-1 bg-slate-200 text-slate-600 rounded-md hover:bg-slate-300"
                               title="Hủy"
@@ -401,7 +412,7 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
                               `PHIẾU THANH TOÁN THÙ LAO - ${tutor.name.toUpperCase()}`,
                               TUTOR_PAYROLL_COLUMNS,
                               [tutor],
-                              `Kỳ lương: Tháng 09/2026 • Giảng viên: ${tutor.name} (${tutor.id.toUpperCase()})`
+                              `Kỳ lương: ${currentMonthLabel} • Giảng viên: ${tutor.name} (${tutor.id.toUpperCase()})`
                             );
                           }}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"

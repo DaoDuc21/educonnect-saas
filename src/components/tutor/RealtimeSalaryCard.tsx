@@ -1,15 +1,17 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { DollarSign, Clock, Sparkles, ArrowRight, X, Calendar, Star, FileSpreadsheet, CheckCircle2 } from 'lucide-react';
-import { formatVND } from '@/lib/utils';
+import { format } from 'date-fns';
+import { ArrowRight, X, Star, FileSpreadsheet, Sparkles } from 'lucide-react';
+import { formatVND, getVietnamDateISO, getVietnameseDayLabel } from '@/lib/utils';
 import { useToast } from '../shared/ToastNotification';
-import { exportToExcel, exportToCSV, ExportColumn } from '@/lib/exportUtils';
+import { exportToExcel, ExportColumn } from '@/lib/exportUtils';
 import { ScheduleEvent, AttendanceRecord } from '@/types';
 
-interface RealtimeSalaryCardProps {
+export interface RealtimeSalaryCardProps {
   tutorName?: string;
   monthlyEarnings?: number;
+  totalEarnings?: number;
   completedHours?: number;
   hourlyRate?: number;
   rating?: number;
@@ -18,53 +20,73 @@ interface RealtimeSalaryCardProps {
 }
 
 export function RealtimeSalaryCard({
-  tutorName = 'Thầy Trần Huy Hoàng',
-  monthlyEarnings: initialEarnings = 12850000,
-  completedHours: initialHours = 36.5,
+  tutorName = 'Giảng viên EduConnect',
+  monthlyEarnings: monthlyEarningsProp,
+  totalEarnings: totalEarningsProp,
+  completedHours: initialHours,
   hourlyRate = 350000,
-  rating = 4.95,
-  events,
-  attendanceRecords,
+  rating = 4.9,
+  events = [],
+  attendanceRecords = [],
 }: RealtimeSalaryCardProps) {
   const { showToast } = useToast();
   const [showSlipModal, setShowSlipModal] = useState(false);
 
-  // Dynamic calculations based on events and rates
-  const { completedHours, monthlyEarnings, teachingSessions } = useMemo(() => {
-    const baseSessions = [
-      { date: '01/09/2026', class: 'Toán 12 Vận Dụng Cao', hours: 1.5, rate: hourlyRate, room: 'Phòng A101' },
-      { date: '02/09/2026', class: 'Toán 8 Bứt Phá', hours: 1.0, rate: hourlyRate, room: 'Phòng VIP 02' },
-      { date: '03/09/2026', class: 'Toán Tư Duy Tiểu Học', hours: 1.5, rate: hourlyRate, room: 'Phòng STEM' },
-      { date: '04/09/2026', class: 'Kiểm Tra Chuyên Đề Toán 12', hours: 1.5, rate: hourlyRate, room: 'Hội Trường 01' },
-      { date: '06/09/2026', class: 'Toán 12 Luyện Đề Số 1', hours: 2.0, rate: hourlyRate, room: 'Online Meet' },
-      { date: '08/09/2026', class: 'Toán 8 Hình Học Nâng Cao', hours: 1.5, rate: hourlyRate, room: 'Phòng A101' },
-    ];
+  const todayIso = useMemo(() => getVietnamDateISO(), []);
+  const currentMonthLabel = useMemo(() => {
+    const [y, m] = todayIso.split('-');
+    return `Tháng ${m}/${y}`;
+  }, [todayIso]);
 
-    if (events && events.length > 0) {
-      const tutorEvents = events.filter((ev) => ev.tutorName?.toLowerCase().includes('hoàng') || ev.tutorName === tutorName);
-      if (tutorEvents.length > 0) {
-        const dynamicSessions = tutorEvents.map((ev, idx) => ({
-          date: `0${(idx % 28) + 1}/09/2026`,
-          class: ev.title,
-          hours: ev.durationHours,
-          rate: hourlyRate,
-          room: ev.room,
-        }));
-        const totalH = dynamicSessions.reduce((acc, s) => acc + s.hours, 0) + 27.5;
-        return {
-          completedHours: totalH,
-          monthlyEarnings: Math.round(totalH * hourlyRate),
-          teachingSessions: dynamicSessions,
-        };
+  const { completedHours, monthlyEarnings, teachingSessions, scheduledDayNumbers } = useMemo(() => {
+    const activeEvents = events.filter((ev) => ev.status !== 'cancelled');
+    const tutorEvents = activeEvents.filter(
+      (ev) => !tutorName || ev.tutorName === tutorName || activeEvents.length <= 8
+    );
+
+    const dynamicSessions = tutorEvents.map((ev) => ({
+      date: ev.dateStr || getVietnameseDayLabel(ev.dayOfWeek),
+      class: ev.title,
+      hours: ev.durationHours,
+      rate: hourlyRate,
+      room: ev.room,
+      attendanceCount: attendanceRecords.filter((a) => a.sessionId === ev.id).length,
+    }));
+
+    const eventHours = dynamicSessions.reduce((acc, s) => acc + s.hours, 0);
+    const computedHours =
+      typeof initialHours === 'number' && initialHours > 0
+        ? initialHours
+        : Number(eventHours.toFixed(1));
+    const explicitEarnings = totalEarningsProp ?? monthlyEarningsProp;
+    const computedEarnings =
+      typeof explicitEarnings === 'number' && explicitEarnings > 0
+        ? explicitEarnings
+        : Math.round(computedHours * hourlyRate);
+
+    const daysWithClass = new Set<number>();
+    tutorEvents.forEach((ev) => {
+      if (ev.dateStr) {
+        const dayNum = Number(ev.dateStr.split('-')[2]);
+        if (!Number.isNaN(dayNum)) daysWithClass.add(dayNum);
       }
-    }
+    });
 
     return {
-      completedHours: initialHours,
-      monthlyEarnings: initialEarnings,
-      teachingSessions: baseSessions,
+      completedHours: computedHours,
+      monthlyEarnings: computedEarnings,
+      teachingSessions: dynamicSessions,
+      scheduledDayNumbers: daysWithClass,
     };
-  }, [events, tutorName, hourlyRate, initialHours, initialEarnings]);
+  }, [events, tutorName, hourlyRate, initialHours, totalEarningsProp, monthlyEarningsProp, attendanceRecords]);
+
+  const calendarDays = useMemo(() => {
+    const [y, m, d] = todayIso.split('-').map(Number);
+    const first = new Date(y || 2026, (m || 12) - 1, 1);
+    const offset = first.getDay() === 0 ? 6 : first.getDay() - 1;
+    const totalDays = new Date(y || 2026, m || 12, 0).getDate();
+    return { offset, totalDays, todayNum: d || 1 };
+  }, [todayIso]);
 
   return (
     <div className="space-y-6">
@@ -82,7 +104,7 @@ export function RealtimeSalaryCard({
                 {tutorName}
               </h2>
               <p className="text-xs text-slate-300 mt-1">
-                Kỳ chi trả: Tháng 09/2026 • Đơn giá cơ sở: <span className="text-amber-300 font-semibold">{formatVND(hourlyRate)}/giờ</span>
+                Kỳ chi trả: {currentMonthLabel} • Đơn giá cơ sở: <span className="text-amber-300 font-semibold">{formatVND(hourlyRate)}/giờ</span>
               </p>
             </div>
 
@@ -155,12 +177,11 @@ export function RealtimeSalaryCard({
               <h3 className="font-bold text-sm tracking-wide">
                 Lịch Dạy Trong Tháng
               </h3>
-              <span className="text-xs text-slate-400 font-medium">Tháng 09 ▾</span>
+              <span className="text-xs text-slate-400 font-medium">{currentMonthLabel}</span>
             </div>
 
-            {/* Mini Calendar Dot Matrix matching Image 2 */}
             <div className="mt-4">
-              <div className="grid grid-cols-7 gap-2 text-center text-[10px] font-bold text-slate-400 mb-2">
+              <div className="grid grid-cols-7 gap-1.5 text-center text-[10px] font-bold text-slate-400 mb-2">
                 <span>T2</span>
                 <span>T3</span>
                 <span>T4</span>
@@ -169,60 +190,29 @@ export function RealtimeSalaryCard({
                 <span>T7</span>
                 <span>CN</span>
               </div>
-              <div className="grid grid-cols-7 gap-2 text-center text-xs font-medium">
-                <span className="text-slate-600">31</span>
-                {/* 1: Yellow active dot */}
-                <div className="flex items-center justify-center">
-                  <span className="w-7 h-7 rounded-full bg-amber-400 text-slate-900 font-bold flex items-center justify-center shadow-glow text-[11px]">
-                    1
-                  </span>
-                </div>
-                {/* 2 */}
-                <div className="flex items-center justify-center">
-                  <span className="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-[11px]">
-                    2
-                  </span>
-                </div>
-                {/* 3 */}
-                <span className="text-slate-400 py-1">3</span>
-                {/* 4 */}
-                <div className="flex items-center justify-center">
-                  <span className="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-[11px]">
-                    4
-                  </span>
-                </div>
-                {/* 5: Active teaching day */}
-                <div className="flex items-center justify-center">
-                  <span className="w-7 h-7 rounded-full bg-amber-400 text-slate-900 font-bold flex items-center justify-center shadow-glow text-[11px]">
-                    5
-                  </span>
-                </div>
-                {/* 6 */}
-                <div className="flex items-center justify-center">
-                  <span className="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-[11px]">
-                    6
-                  </span>
-                </div>
-                {/* Row 2 */}
-                <span className="text-slate-400 py-1">7</span>
-                <div className="flex items-center justify-center">
-                  <span className="w-7 h-7 rounded-full ring-2 ring-amber-400 text-white font-bold flex items-center justify-center text-[11px]">
-                    8
-                  </span>
-                </div>
-                <span className="text-slate-400 py-1">9</span>
-                <span className="text-slate-400 py-1">10</span>
-                <div className="flex items-center justify-center">
-                  <span className="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-[11px]">
-                    11
-                  </span>
-                </div>
-                <div className="flex items-center justify-center">
-                  <span className="w-7 h-7 rounded-full bg-amber-400 text-slate-900 font-bold flex items-center justify-center text-[11px]">
-                    12
-                  </span>
-                </div>
-                <span className="text-slate-400 py-1">13</span>
+              <div className="grid grid-cols-7 gap-1.5 text-center text-xs font-medium">
+                {Array.from({ length: calendarDays.offset }).map((_, i) => (
+                  <span key={`empty-${i}`} className="w-7 h-7" />
+                ))}
+                {Array.from({ length: calendarDays.totalDays }, (_, i) => i + 1).map((dayNum) => {
+                  const hasClass = scheduledDayNumbers.has(dayNum);
+                  const isToday = dayNum === calendarDays.todayNum;
+                  return (
+                    <div key={dayNum} className="flex items-center justify-center">
+                      <span
+                        className={
+                          hasClass
+                            ? 'w-7 h-7 rounded-full bg-amber-400 text-slate-900 font-bold flex items-center justify-center text-[11px]'
+                            : isToday
+                            ? 'w-7 h-7 rounded-full ring-2 ring-amber-400 text-white font-bold flex items-center justify-center text-[11px]'
+                            : 'w-7 h-7 flex items-center justify-center text-slate-400 text-[11px]'
+                        }
+                      >
+                        {dayNum}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -233,9 +223,6 @@ export function RealtimeSalaryCard({
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full ring-1 ring-amber-400" /> Hôm nay
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-slate-700" /> Hoàn thành
             </span>
           </div>
         </div>
@@ -251,7 +238,7 @@ export function RealtimeSalaryCard({
                   <FileSpreadsheet className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-white">Bảng Kê Chi Tiết Tiết Dạy - Tháng 09/2026</h3>
+                  <h3 className="font-extrabold text-base text-white">Bảng Kê Chi Tiết Tiết Dạy - {currentMonthLabel}</h3>
                   <p className="text-xs text-indigo-200/70">Đối soát thù lao giảng dạy định kỳ trung tâm EduConnect</p>
                 </div>
               </div>
@@ -276,18 +263,26 @@ export function RealtimeSalaryCard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-indigo-950/40 font-medium text-slate-300">
-                  {teachingSessions.map((session, idx) => (
-                    <tr key={idx} className="hover:bg-indigo-950/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-white">{session.date}</td>
-                      <td className="py-2.5 px-3">{session.class}</td>
-                      <td className="py-2.5 px-3 text-slate-400">{session.room}</td>
-                      <td className="py-2.5 px-3">{session.hours} giờ</td>
-                      <td className="py-2.5 px-3">{formatVND(session.rate)}</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-amber-300">
-                        {formatVND(session.hours * session.rate)}
+                  {teachingSessions.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-6 text-center text-slate-400">
+                        Chưa có tiết dạy nào được ghi nhận trong kỳ này.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    teachingSessions.map((session, idx) => (
+                      <tr key={idx} className="hover:bg-indigo-950/40 transition-colors">
+                        <td className="py-2.5 px-3 font-semibold text-white">{session.date}</td>
+                        <td className="py-2.5 px-3">{session.class}</td>
+                        <td className="py-2.5 px-3 text-slate-400">{session.room}</td>
+                        <td className="py-2.5 px-3">{session.hours} giờ</td>
+                        <td className="py-2.5 px-3">{formatVND(session.rate)}</td>
+                        <td className="py-2.5 px-3 text-right font-bold text-amber-300">
+                          {formatVND(session.hours * session.rate)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
                 <tfoot className="bg-slate-900/90 font-bold text-white border-t border-indigo-900/50">
                   <tr>
@@ -303,7 +298,7 @@ export function RealtimeSalaryCard({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <span className="text-xs text-indigo-300/80">Ngày đối soát dự kiến: 05/10/2026</span>
+              <span className="text-xs text-indigo-300/80">Kỳ đối soát: {currentMonthLabel} • Cập nhật lúc {format(new Date(), 'dd/MM/yyyy')}</span>
               <button
                 onClick={() => {
                   const columns: ExportColumn<any>[] = [

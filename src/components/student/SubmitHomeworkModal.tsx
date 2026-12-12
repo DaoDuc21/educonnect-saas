@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { X, Send, Link2, FileText, Calendar, Clock, Sparkles, AlertCircle } from 'lucide-react';
 import { HomeworkAssignment, HomeworkSubmission } from '@/types';
+import { sanitizeExternalUrl } from '@/lib/utils';
 import { useToast } from '../shared/ToastNotification';
 
 interface SubmitHomeworkModalProps {
@@ -40,6 +41,16 @@ export function SubmitHomeworkModal({
       return;
     }
 
+    const rawFileUrl = submissionFileUrl.trim();
+    let safeFileUrl: string | undefined;
+    if (rawFileUrl) {
+      safeFileUrl = sanitizeExternalUrl(rawFileUrl);
+      if (!safeFileUrl) {
+        showToast('Đường dẫn bài làm phải là liên kết https:// hoặc http:// hợp lệ.', 'warning');
+        return;
+      }
+    }
+
     const submission: HomeworkSubmission = {
       id: existingSubmission ? existingSubmission.id : `sub-${Date.now()}`,
       homeworkId: homework.id,
@@ -49,11 +60,10 @@ export function SubmitHomeworkModal({
       status: 'submitted',
       submittedAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
       submissionText: submissionText.trim() || 'Em đã nộp bài tập theo link đính kèm.',
-      submissionFileUrl: submissionFileUrl.trim() || undefined,
+      submissionFileUrl: safeFileUrl,
     };
 
     onSubmitHomework(submission);
-    showToast(`Đã nộp bài tập "${homework.title}" thành công! Thầy/Cô sẽ chấm điểm sớm.`, 'success');
     onClose();
   };
 
@@ -93,9 +103,9 @@ export function SubmitHomeworkModal({
               </span>
             </div>
             <p className="text-slate-600 leading-relaxed text-[11px]">{homework.description}</p>
-            {homework.attachmentUrl && (
+            {sanitizeExternalUrl(homework.attachmentUrl) && (
               <a
-                href={homework.attachmentUrl}
+                href={sanitizeExternalUrl(homework.attachmentUrl)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 hover:underline pt-1"

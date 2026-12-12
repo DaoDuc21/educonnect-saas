@@ -1,93 +1,95 @@
-# EduConnect SaaS - Hệ Thống Quản Lý Giáo Dục & Gia Sư Trực Tuyến
+# EduConnect SaaS — Hệ Thống Quản Lý Trung Tâm Gia Sư & Học Tập Trực Tuyến
 
-Hệ thống quản lý giáo dục toàn diện (SaaS) hỗ trợ điều phối lịch học thông minh, lớp học trực tuyến tích hợp Google Meet, cổng đa vai trò và hệ thống bài kiểm tra/khảo thí tự động.
+EduConnect SaaS là nền tảng quản trị trung tâm gia sư và học tập toàn diện xây dựng trên **Next.js 14 (App Router, `output: 'standalone'`)**, **PostgreSQL 16**, **Redis 7**, và **Node.js 24**, hỗ trợ đầy đủ 4 cổng người dùng với phân quyền **Server-side RBAC + Session HMAC-SHA256**:
 
-## 🚀 Tính năng nổi bật
-
-- **Cổng Đa Vai Trò (Multi-role Portals)**:
-  - 👑 **Quản trị viên (Admin)**: Quản lý sĩ số, điều phối phòng học, thù lao gia sư, thống kê doanh thu.
-  - 📚 **Học vụ (Academic Coordinator)**: Xếp lịch, quản lý lớp học, kiểm soát xung đột tài nguyên.
-  - 🎯 **Tuyển sinh (Admissions)**: Tiếp nhận đăng ký, xử lý thông tin học viên tiềm năng.
-  - 👨‍🏫 **Gia sư (Tutor)**: Điểm danh, nhập điểm, phản hồi buổi học, đăng ký lịch rảnh, quản lý tài liệu.
-  - 🎓 **Học viên (Student)**: Thời khóa biểu tương tác, vào phòng học Google Meet, làm bài test/quiz trắc nghiệm.
-  - 👨‍👩‍👧 **Phụ huynh (Parent)**: Theo dõi tiến độ học tập chi tiết, nhận xét của gia sư, học phí & báo cáo định kỳ.
-
-- **Điều Phối Lịch Thông Minh (Smart Scheduling)**: Tự động cảnh báo và ngăn chặn trùng phòng, trùng giờ gia sư và quá tải sĩ số lớp học.
-- **Tích Hợp Google Meet**: Tự động chuyển tiếp vào lớp học trực tuyến chỉ với 1 click.
-- **Hệ Thống Khảo Thí (Quiz Engine)**: Bài tập trắc nghiệm, bấm giờ làm bài, chấm điểm và xem giải thích chi tiết.
-- **Tối ưu hiển thị đa thiết bị**: Giao diện Responsive mượt mà trên cả PC, Tablet và Mobile.
+- **Cổng Học sinh (`/student/*`)**: Thời khóa biểu, lớp học trực tuyến (bảng trắng tương tác HTML5 Canvas & tài liệu), làm bài thi trắc nghiệm chấm điểm trên server & phân tích lỗ hổng kiến thức Bloom, bài tập về nhà, học phí VietQR (chờ đối soát).
+- **Cổng Phụ huynh (`/parent/*`)**: Chuyển đổi hồ sơ đa con, theo dõi điểm danh, điểm số bài tập/đề thi thực tế, báo cáo học tập chuẩn in ấn (`@media print`), và thanh toán học phí.
+- **Cổng Gia sư (`/tutor/*`)**: Đăng ký khung giờ rảnh, điểm danh lớp học & nhận xét, giao & chấm bài tập theo rubric, quản lý ngân hàng đề thi & phân tích lớp học, đối soát lương giảng dạy thời gian thực.
+- **Cổng Quản trị (`/admin/*`)**: Xếp lịch tổng hợp đa chế độ (Tuần/Ngày/Tháng, Drag-and-Drop, kiểm tra trùng phòng/giáo viên), Quản lý học viên 360°, Khóa học, Tuyển sinh & cấp tài khoản (sinh mật khẩu ngẫu nhiên một lần), Học phí VietQR (đối soát `verifying` -> `paid` dành riêng cho Super Admin), Thống kê báo cáo động, và Quản lý phân quyền tài khoản.
 
 ---
 
-## 🐳 Triển khai & Khởi chạy bằng Docker (Khuyên dùng)
+## Kiến Trúc & Công Nghệ
 
-Hệ thống đã được đóng gói hoàn chỉnh bằng **Docker Multi-Stage Build** với dung lượng siêu nhẹ (~53MB), tối ưu bảo mật (non-root user `nextjs`) và hiệu năng cao.
+- **Frontend / Server**: Next.js `14.2.18` (React 18, TypeScript, Tailwind CSS, Recharts, Lucide React)
+- **Database**: PostgreSQL 16 (`database/01_schema.sql`, `database/02_seed.sql`) với cơ chế fallback tự động sang in-memory store (`src/lib/db/memoryStore.ts`) khi chạy offline/sandbox không có Postgres
+- **Cache & Session Store**: Redis 7 (kèm fallback in-memory map)
+- **Authentication & Security**:
+  - Mã hóa mật khẩu `scrypt` + salt ngẫu nhiên 16 bytes + `timingSafeEqual`
+  - Cookie `HttpOnly` ký `HMAC-SHA256` xác thực trên Edge Middleware (`src/middleware.ts`) & Node API routes
+  - Chặn XSS cho URL ngoài bằng `sanitizeExternalUrl()`, chặn SQL injection qua allowlist cột đồng bộ (`filterSafeColumns`)
+- **Kiểm thử & CI**: `node:test` + `node:assert/strict` (Unit tests & Live HTTP API integration tests), GitHub Actions (`.github/workflows/ci.yml`)
 
-### Cách 1: Chạy 1-Click trên Windows
-- Nhấp đúp chuột vào file **`docker-start.bat`** để tự động build, khởi chạy server và mở trình duyệt.
-- Nhấp đúp vào **`docker-stop.bat`** khi muốn dừng server.
+---
 
-### Cách 2: Sử dụng Docker Compose (CLI)
+## Yêu Cầu Hệ Thống
+
+- **Node.js >= 24** (hỗ trợ chạy trực tiếp các unit test TypeScript thông qua native type stripping)
+- **Docker & Docker Compose** (nếu triển khai đầy đủ PostgreSQL 16 + Redis 7 + Next.js Standalone)
+
+---
+
+## Cài Đặt & Chạy Dự Án
+
+### 1. Chạy phát triển nội bộ (Local Development)
+
 ```bash
-# Khởi động container nền (background)
-docker compose up -d --build
+# Cài đặt dependencies
+npm install
 
-# Xem log hoạt động của container
-docker compose logs -f
+# Tạo file biến môi trường từ mẫu
+cp .env.example .env
 
-# Dừng server
-docker compose down
+# Khởi chạy dev server (tự động dùng PostgreSQL/Redis nếu khả dụng, hoặc memoryStore fallback)
+npm run dev
 ```
 
-### Cách 3: Sử dụng NPM Scripts
+Mở trình duyệt tại [http://localhost:3000](http://localhost:3000).
+
+### 2. Triển khai với Docker Compose (PostgreSQL 16 + Redis 7 + App)
+
+File `docker-compose.yml` đã cấu hình sẵn `postgres:16-alpine` (tự động nạp `database/01_schema.sql` và `database/02_seed.sql`), `redis:7-alpine`, và container Next.js standalone:
+
 ```bash
-# Khởi động server Docker
 npm run docker:up
-
-# Xem logs
+# Xem logs:
 npm run docker:logs
-
-# Dừng server
+# Dừng hệ thống:
 npm run docker:down
 ```
 
-👉 Sau khi khởi động, truy cập hệ thống tại: **http://localhost:3000**
-
 ---
 
-## 🛠️ Cài đặt & Khởi chạy truyền thống (Node.js)
+## Tài Khoản Demo (Seed Data)
 
-### Yêu cầu hệ thống:
-- [Node.js](https://nodejs.org/) (phiên bản 18 trở lên)
-- [Git](https://git-scm.com/)
-
-```bash
-# 1. Cài đặt các gói phụ thuộc
-npm install
-
-# 2. Khởi động môi trường phát triển (Development)
-npm run dev
-
-# 3. Hoặc đóng gói & chạy production
-npm run build
-npm run start
-```
-
----
-
-## 🔑 Tài khoản mẫu thử nghiệm
+Mật khẩu trong dữ liệu mẫu (`database/02_seed.sql` và `memoryStore.ts`):
 
 | Vai trò | Email | Mật khẩu |
 | :--- | :--- | :--- |
-| **Quản trị viên (Admin)** | `dang.pham@educonnect.vn` | `admin123` |
-| **Học vụ (Academic)** | `huong.vu@educonnect.vn` | `hocvu123` |
-| **Tuyển sinh (Admissions)** | `duc.do@educonnect.vn` | `tuyensinh123` |
-| **Gia sư (Tutor)** | `hoang.tran@educonnect.vn` | `giasu123` |
-| **Học sinh (Student)** | `quan.nguyen@educonnect.vn` | `hocsinh123` |
-| **Phụ huynh (Parent)** | `my.hoang@educonnect.vn` | `phuhuynh123` |
+| **Super Admin** | `dang.pham@educonnect.vn` | `admin123` |
+| **Academic Coordinator** | `huong.vu@educonnect.vn` | `hocvu123` |
+| **Admissions** | `trung.do@educonnect.vn` | `tuyensinh123` |
+| **Tutor** | `hoang.tran@educonnect.vn` | `giasu123` |
+| **Student 1** | `quan.nguyen@educonnect.vn` | `hocsinh123` |
+| **Student 2** | `an.nguyen@educonnect.vn` | `hocsinh123` |
+| **Parent** | `lan.nguyen@educonnect.vn` | `phuhuynh123` |
 
 ---
 
-## 📄 Bản quyền
+## Kiểm Thử & Chất Lượng Mã Nguồn
 
-Dự án phát triển bởi nhóm EduConnect. Mọi quyền được bảo lưu.
+```bash
+# Kiểm tra kiểu TypeScript
+npx tsc --noEmit
+
+# Chạy Unit Tests (Auth, RBAC token, XSS sanitizer, Schedule conflict, Quiz evaluator, Sync allowlist)
+npm test
+
+# Build bản production (standalone)
+npm run build
+
+# Chạy Integration Tests HTTP đối với server đang chạy (mặc định TEST_BASE_URL=http://127.0.0.1:3099)
+npm run test:integration
+```
+
+> **Lưu ý:** `eslint` và `eslint-config-next` chưa được cài trong `devDependencies` của `package.json`, nên workflow CI dùng trực tiếp `npx tsc --noEmit`, `npm test`, `npm run build` và `npm run test:integration`.

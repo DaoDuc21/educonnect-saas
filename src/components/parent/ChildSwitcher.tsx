@@ -13,10 +13,9 @@ import {
   Clock,
   Printer,
 } from 'lucide-react';
-import { Student, AttendanceRecord } from '@/types';
+import { Student, AttendanceRecord, HabitProgressItem } from '@/types';
 import { cn } from '@/lib/utils';
 import { StudentReportModal } from './StudentReportModal';
-import { mockHabitProgressItems } from '@/data/mockData';
 
 interface ChildSwitcherProps {
   childrenList: Student[];
@@ -24,6 +23,9 @@ interface ChildSwitcherProps {
   onSelectChild: (id: string) => void;
   onViewReport?: () => void;
   attendanceRecords?: AttendanceRecord[];
+  habits?: HabitProgressItem[];
+  attendanceRateOverride?: number | null;
+  avgHomeworkScoreOverride?: number | null;
 }
 
 export function ChildSwitcher({
@@ -32,21 +34,28 @@ export function ChildSwitcher({
   onSelectChild,
   onViewReport,
   attendanceRecords,
+  habits = [],
+  attendanceRateOverride,
+  avgHomeworkScoreOverride,
 }: ChildSwitcherProps) {
   const [isReportOpen, setIsReportOpen] = useState(false);
   const currentChild = childrenList.find((c) => c.id === selectedChildId) || childrenList[0];
 
   const getChildAttendanceRate = React.useCallback(
-    (studentId: string) => {
-      // Baseline fallback: Chuyên cần 98%
-      if (!attendanceRecords || attendanceRecords.length === 0) return 98;
+    (studentId: string): number | null => {
+      if (studentId === selectedChildId && typeof attendanceRateOverride === 'number') {
+        return attendanceRateOverride;
+      }
+      if (!attendanceRecords || attendanceRecords.length === 0) return null;
       const records = attendanceRecords.filter((r) => r.studentId === studentId);
-      if (records.length === 0) return 98;
-      const presentCount = records.filter((r) => r.status === 'present').length;
+      if (records.length === 0) return null;
+      const presentCount = records.filter((r) => r.status === 'present' || r.status === 'late').length;
       return Math.round((presentCount / records.length) * 100);
     },
-    [attendanceRecords]
+    [attendanceRecords, attendanceRateOverride, selectedChildId]
   );
+
+  const currentAttRate = getChildAttendanceRate(currentChild.id);
 
   const handleOpenReport = () => {
     if (onViewReport) {
@@ -84,7 +93,7 @@ export function ChildSwitcher({
               </span>
               <span className="px-2 py-0.5 rounded-md bg-emerald-100/70 text-emerald-700 text-[11px] font-semibold flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3" />
-                <span>Chuyên cần {getChildAttendanceRate(currentChild.id)}%</span>
+                <span>Chuyên cần {currentAttRate !== null ? `${currentAttRate}%` : '—'}</span>
               </span>
               {currentChild.studyStreakDays && (
                 <span className="px-2 py-0.5 rounded-md bg-rose-100/70 text-rose-700 text-[11px] font-bold flex items-center gap-1">
@@ -144,7 +153,11 @@ export function ChildSwitcher({
                       isSelected ? 'bg-slate-800 text-amber-300' : 'bg-slate-200 text-slate-600'
                     )}
                   >
-                    {child.grade.split(' ')[1] || child.grade} • {getChildAttendanceRate(child.id)}%
+                    {child.grade.split(' ')[1] || child.grade} •{' '}
+                    {(() => {
+                      const r = getChildAttendanceRate(child.id);
+                      return r !== null ? `${r}%` : '—';
+                    })()}
                   </span>
                 </button>
               );
@@ -158,7 +171,9 @@ export function ChildSwitcher({
         isOpen={isReportOpen}
         onClose={() => setIsReportOpen(false)}
         child={currentChild}
-        habits={mockHabitProgressItems}
+        habits={habits}
+        attendanceRate={currentAttRate}
+        avgHomeworkScore={avgHomeworkScoreOverride}
       />
     </>
   );

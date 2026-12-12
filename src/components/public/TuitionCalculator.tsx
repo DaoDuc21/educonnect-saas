@@ -2,18 +2,13 @@
 
 import React, { useState, useMemo } from 'react';
 import {
-  Calculator,
-  Sparkles,
-  CheckCircle2,
+  Check,
   ArrowRight,
-  ShieldCheck,
-  Zap,
-  Tag,
-  Coins,
   BookOpen,
   Users,
   Calendar,
   Layers,
+  Coins,
 } from 'lucide-react';
 import { formatVND } from '@/lib/utils';
 
@@ -35,12 +30,12 @@ interface TuitionCalculatorProps {
 }
 
 const SUBJECTS = [
-  { id: 'math', name: 'Toán Học' },
-  { id: 'literature', name: 'Ngữ Văn' },
-  { id: 'english', name: 'Tiếng Anh (IELTS / Giao Tiếp)' },
-  { id: 'physics', name: 'Vật Lý' },
-  { id: 'chemistry', name: 'Hóa Học' },
-  { id: 'biology', name: 'Sinh Học' },
+  { id: 'math', name: 'Toán học' },
+  { id: 'literature', name: 'Ngữ văn' },
+  { id: 'english', name: 'Tiếng Anh & IELTS' },
+  { id: 'physics', name: 'Vật lý' },
+  { id: 'chemistry', name: 'Hóa học' },
+  { id: 'biology', name: 'Sinh học' },
 ];
 
 const GRADES = [
@@ -52,17 +47,17 @@ const GRADES = [
   { id: 'grade-6', name: 'Lớp 6', level: 'secondary', baseRate: 240000 },
   { id: 'grade-7', name: 'Lớp 7', level: 'secondary', baseRate: 250000 },
   { id: 'grade-8', name: 'Lớp 8', level: 'secondary', baseRate: 260000 },
-  { id: 'grade-9', name: 'Lớp 9 (Luyện thi vào 10)', level: 'secondary', baseRate: 290000 },
+  { id: 'grade-9', name: 'Lớp 9 (Thi vào 10)', level: 'secondary', baseRate: 290000 },
   { id: 'grade-10', name: 'Lớp 10', level: 'high', baseRate: 310000 },
   { id: 'grade-11', name: 'Lớp 11', level: 'high', baseRate: 330000 },
-  { id: 'grade-12', name: 'Lớp 12 & Ôn Thi ĐH', level: 'high', baseRate: 360000 },
+  { id: 'grade-12', name: 'Lớp 12 & Ôn thi ĐH', level: 'high', baseRate: 360000 },
 ];
 
 const FORMATS = [
-  { id: 'vip', name: 'Gia Sư 1:1 VIP Cá Nhân Hóa', multiplier: 1.8, badge: 'Hiệu quả cao nhất' },
-  { id: 'small', name: 'Lớp Sĩ Số Vàng (4 - 6 HS)', multiplier: 1.15, badge: 'Tương tác nhóm' },
-  { id: 'standard', name: 'Chuyên Đề Trọng Điểm (10 - 15 HS)', multiplier: 1.0, badge: 'Tiết kiệm chi phí' },
-  { id: 'online', name: 'Lớp Trực Tuyến Live (Meet Interactive)', multiplier: 0.85, badge: 'Linh hoạt mọi nơi' },
+  { id: 'vip', name: 'Solo 1:1 theo mục tiêu', multiplier: 1.8, badge: 'Tập trung 1 học sinh' },
+  { id: 'small', name: 'Micro 4 – 6 học sinh', multiplier: 1.15, badge: 'Tương tác sát sao' },
+  { id: 'standard', name: 'Standard 10 – 15 học sinh', multiplier: 1.0, badge: 'Tối ưu chi phí' },
+  { id: 'online', name: 'Trực tuyến Google Meet', multiplier: 0.85, badge: 'Linh hoạt địa điểm' },
 ];
 
 const FREQUENCIES = [
@@ -72,10 +67,10 @@ const FREQUENCIES = [
 ];
 
 const CYCLES = [
-  { id: 'month', name: 'Đóng theo tháng (1 tháng)', months: 1, discount: 0 },
-  { id: 'quarter', name: 'Gói 1 Quý (3 tháng)', months: 3, discount: 0.1, badge: 'Tiết kiệm 10%' },
-  { id: 'semester', name: 'Gói 1 Học kỳ (6 tháng)', months: 6, discount: 0.15, badge: 'Tiết kiệm 15%' },
-  { id: 'year', name: 'Gói Trọn Niên Khóa (12 tháng)', months: 12, discount: 0.2, badge: 'Tiết kiệm 20%' },
+  { id: 'month', name: 'Theo tháng (1 tháng)', months: 1, discount: 0 },
+  { id: 'quarter', name: 'Theo quý (3 tháng)', months: 3, discount: 0.1, badge: '-10%' },
+  { id: 'semester', name: 'Theo học kỳ (6 tháng)', months: 6, discount: 0.15, badge: '-15%' },
+  { id: 'year', name: 'Cả năm học (12 tháng)', months: 12, discount: 0.2, badge: '-20%' },
 ];
 
 export function TuitionCalculator({ onSelectPlan }: TuitionCalculatorProps) {
@@ -129,31 +124,25 @@ export function TuitionCalculator({ onSelectPlan }: TuitionCalculatorProps) {
   };
 
   return (
-    <section id="tuition-calculator" className="py-16 bg-[#F5F3EF] border-t border-slate-200/80">
-      <div className="max-w-7xl mx-auto px-6">
-        {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-12">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900 text-white text-xs font-bold mb-3 shadow-sm">
-            <Calculator className="w-3.5 h-3.5 text-amber-300" />
-            <span>Công Cụ Tra Cứu Học Phí Minh Bạch & Ưu Đãi 2026</span>
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">
-            Dự Toán Học Phí Cá Nhân Hóa
+    <section id="tuition-calculator" className="py-20 relative z-10">
+      <div className="max-w-7xl mx-auto px-6 relative z-10">
+        <div className="max-w-2xl mb-10 space-y-2">
+          <span className="text-xs font-semibold text-[#DC2626]">Tra cứu học phí minh bạch</span>
+          <h2 className="text-2xl sm:text-[34px] font-bold text-[#0F172A] tracking-[-0.02em] leading-[1.15]">
+            Dự toán học phí theo môn học và mô hình lớp
           </h2>
-          <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-            Chọn môn học, khối lớp và hình thức học tập phù hợp để nhận báo giá học phí tức thời kèm chính sách học thử và ưu đãi đóng theo kỳ.
+          <p className="text-sm text-[#475569] leading-relaxed">
+            Chọn môn học, khối lớp và tần suất mỗi tuần để tính chi phí theo buổi và tổng học phí theo kỳ thanh toán.
           </p>
         </div>
 
-        {/* Interactive Calculator Body */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Controls Column (7 Cols) */}
-          <div className="lg:col-span-7 bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-soft space-y-6">
-            {/* Step 1: Subject Selection */}
+          <div className="lg:col-span-7 bg-white rounded-2xl p-6 sm:p-8 border border-[#E2E8F0] shadow-soft space-y-6">
             <div>
-              <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500 block mb-2.5 flex items-center gap-1.5">
-                <BookOpen className="w-4 h-4 text-indigo-600" />
-                <span>1. Chọn Môn Học</span>
+              <label className="text-[13px] font-semibold text-[#0F172A] mb-2.5 flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#DC2626]" strokeWidth={1.75} />
+                <span>1. Môn học</span>
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {SUBJECTS.map((sub) => {
@@ -163,10 +152,10 @@ export function TuitionCalculator({ onSelectPlan }: TuitionCalculatorProps) {
                       key={sub.id}
                       type="button"
                       onClick={() => setSelectedSubjectId(sub.id)}
-                      className={`py-2.5 px-3 rounded-2xl text-xs font-bold text-left transition-all border ${
+                      className={`h-10 px-3 rounded-xl text-[13px] font-semibold text-left transition-colors border cursor-pointer ${
                         isSelected
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200/80'
+                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                          : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[#0F172A] border-[#E2E8F0]'
                       }`}
                     >
                       <span className="truncate block">{sub.name}</span>
@@ -176,11 +165,10 @@ export function TuitionCalculator({ onSelectPlan }: TuitionCalculatorProps) {
               </div>
             </div>
 
-            {/* Step 2: Grade Selection */}
             <div>
-              <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500 block mb-2.5 flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-indigo-600" />
-                <span>2. Chọn Khối Lớp</span>
+              <label className="text-[13px] font-semibold text-[#0F172A] mb-2.5 flex items-center gap-2">
+                <Layers className="w-4 h-4 text-[#DC2626]" strokeWidth={1.75} />
+                <span>2. Khối lớp</span>
               </label>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                 {GRADES.map((g) => {
@@ -190,24 +178,23 @@ export function TuitionCalculator({ onSelectPlan }: TuitionCalculatorProps) {
                       key={g.id}
                       type="button"
                       onClick={() => setSelectedGradeId(g.id)}
-                      className={`py-2 px-2.5 rounded-2xl text-xs font-bold text-center transition-all border ${
+                      className={`h-9 px-2.5 rounded-xl text-xs font-semibold text-center transition-colors border cursor-pointer ${
                         isSelected
-                          ? 'bg-amber-400 text-slate-950 border-amber-500 shadow-sm font-black'
-                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200/80'
+                          ? 'bg-[#FFF1F2] text-[#DC2626] border-[#DC2626]/40'
+                          : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[#334155] border-[#E2E8F0]'
                       }`}
                     >
-                      <span className="truncate block text-[11px]">{g.name}</span>
+                      <span className="truncate block">{g.name}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Step 3: Format Selection */}
             <div>
-              <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500 block mb-2.5 flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-indigo-600" />
-                <span>3. Hình Thức Học Tập</span>
+              <label className="text-[13px] font-semibold text-[#0F172A] mb-2.5 flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#DC2626]" strokeWidth={1.75} />
+                <span>3. Mô hình lớp học</span>
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {FORMATS.map((fmt) => {
@@ -217,34 +204,28 @@ export function TuitionCalculator({ onSelectPlan }: TuitionCalculatorProps) {
                       key={fmt.id}
                       type="button"
                       onClick={() => setSelectedFormatId(fmt.id)}
-                      className={`p-3 rounded-2xl text-left transition-all border flex flex-col justify-between ${
+                      className={`p-3.5 rounded-xl text-left transition-colors border flex flex-col justify-between cursor-pointer ${
                         isSelected
-                          ? 'bg-indigo-50/80 border-indigo-500 ring-2 ring-indigo-500/20 shadow-sm'
-                          : 'bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-700'
+                          ? 'bg-[#FFF1F2]/70 border-[#DC2626]/50 text-[#0F172A]'
+                          : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#0F172A]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className={`text-xs font-bold ${isSelected ? 'text-indigo-950 font-black' : 'text-slate-800'}`}>
-                          {fmt.name}
-                        </span>
-                        {isSelected && <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-semibold text-[#0F172A]">{fmt.name}</span>
+                        {isSelected && <Check className="w-4 h-4 text-[#DC2626] shrink-0" strokeWidth={2} />}
                       </div>
-                      <span className="text-[10px] text-indigo-600 font-semibold inline-block">
-                        {fmt.badge}
-                      </span>
+                      <span className="text-xs text-[#64748B] mt-1">{fmt.badge}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Step 4: Frequency & Billing Cycle */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2 border-t border-slate-100">
-              {/* Frequency */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-4 border-t border-[#F1F5F9]">
               <div>
-                <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500 block mb-2 flex items-center gap-1.5">
-                  <Calendar className="w-4 h-4 text-indigo-600" />
-                  <span>Tần Suất Học / Tuần</span>
+                <label className="text-[13px] font-semibold text-[#0F172A] mb-2 flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-[#DC2626]" strokeWidth={1.75} />
+                  <span>4. Tần suất mỗi tuần</span>
                 </label>
                 <div className="space-y-1.5">
                   {FREQUENCIES.map((freq) => {
@@ -254,25 +235,24 @@ export function TuitionCalculator({ onSelectPlan }: TuitionCalculatorProps) {
                         key={freq.sessionsPerWeek}
                         type="button"
                         onClick={() => setSelectedFrequency(freq.sessionsPerWeek)}
-                        className={`w-full py-2 px-3 rounded-xl text-xs font-bold text-left transition-all border flex items-center justify-between ${
+                        className={`w-full h-10 px-3 rounded-xl text-xs font-semibold text-left transition-colors border flex items-center justify-between cursor-pointer ${
                           isSelected
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200/80'
+                            ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                            : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[#334155] border-[#E2E8F0]'
                         }`}
                       >
-                        <span>{freq.label}</span>
-                        {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />}
+                        <span className="tabular">{freq.label}</span>
+                        {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-[#EA580C]" />}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Cycle */}
               <div>
-                <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500 block mb-2 flex items-center gap-1.5">
-                  <Coins className="w-4 h-4 text-indigo-600" />
-                  <span>Kỳ Đóng Học Phí</span>
+                <label className="text-[13px] font-semibold text-[#0F172A] mb-2 flex items-center gap-2">
+                  <Coins className="w-4 h-4 text-[#DC2626]" strokeWidth={1.75} />
+                  <span>5. Kỳ đóng học phí</span>
                 </label>
                 <div className="space-y-1.5">
                   {CYCLES.map((cycle) => {
@@ -282,19 +262,15 @@ export function TuitionCalculator({ onSelectPlan }: TuitionCalculatorProps) {
                         key={cycle.id}
                         type="button"
                         onClick={() => setSelectedCycleId(cycle.id)}
-                        className={`w-full py-2 px-3 rounded-xl text-xs font-bold text-left transition-all border flex items-center justify-between ${
+                        className={`w-full h-10 px-3 rounded-xl text-xs font-semibold text-left transition-colors border flex items-center justify-between gap-2 cursor-pointer ${
                           isSelected
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200/80'
+                            ? 'bg-[#FFF1F2] text-[#DC2626] border-[#DC2626]/40'
+                            : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[#334155] border-[#E2E8F0]'
                         }`}
                       >
                         <span className="truncate">{cycle.name}</span>
                         {cycle.badge && (
-                          <span
-                            className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${
-                              isSelected ? 'bg-amber-400 text-slate-950' : 'bg-emerald-100 text-emerald-800'
-                            }`}
-                          >
+                          <span className="font-mono tabular text-[11px] font-bold text-[#DC2626] shrink-0">
                             {cycle.badge}
                           </span>
                         )}
@@ -306,102 +282,88 @@ export function TuitionCalculator({ onSelectPlan }: TuitionCalculatorProps) {
             </div>
           </div>
 
-          {/* Pricing Estimation Card (5 Cols) - Dark Indigo Luxury Style */}
-          <div className="lg:col-span-5 bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-white rounded-3xl p-7 border border-indigo-900/50 shadow-soft sticky top-28 space-y-6">
-            <div className="flex items-center justify-between pb-4 border-b border-indigo-900/50">
-              <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-amber-300" />
-                <span>Bảng Dự Toán Chi Tiết</span>
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
-                Ưu đãi kỳ mới
-              </span>
+          {/* Pricing Estimation Card (5 Cols) */}
+          <div className="lg:col-span-5 bg-[#0F172A] text-white rounded-2xl p-6 sm:p-7 border border-slate-800 sticky top-28 space-y-6">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+              <span className="text-sm font-bold text-white">Bảng dự toán chi tiết</span>
+              <span className="text-xs font-mono text-slate-400">Biểu phí 2026</span>
             </div>
 
-            {/* Selected Package Summary */}
-            <div className="space-y-2 text-xs">
-              <div className="flex justify-between text-indigo-200/80">
-                <span>Môn học & Khối:</span>
-                <span className="font-bold text-white text-right">
-                  {calculatedPlan.subject} • {calculatedPlan.grade}
-                </span>
+            <dl className="space-y-2.5 text-[13px]">
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-400">Môn học &amp; khối</dt>
+                <dd className="font-semibold text-white text-right">
+                  {calculatedPlan.subject} · {calculatedPlan.grade}
+                </dd>
               </div>
-              <div className="flex justify-between text-indigo-200/80">
-                <span>Hình thức học:</span>
-                <span className="font-bold text-white text-right">{calculatedPlan.format}</span>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-400">Mô hình lớp</dt>
+                <dd className="font-semibold text-white text-right">{calculatedPlan.format}</dd>
               </div>
-              <div className="flex justify-between text-indigo-200/80">
-                <span>Tổng buổi học dự kiến:</span>
-                <span className="font-bold text-white">
-                  {calculatedPlan.totalSessions} buổi ({calculatedPlan.frequency} buổi/tuần)
-                </span>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-400">Tổng số buổi</dt>
+                <dd className="font-mono tabular text-white">
+                  {calculatedPlan.totalSessions} buổi ({calculatedPlan.frequency}/tuần)
+                </dd>
               </div>
-              <div className="flex justify-between text-indigo-200/80">
-                <span>Kỳ thanh toán:</span>
-                <span className="font-bold text-amber-300">{calculatedPlan.cycle}</span>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-400">Kỳ thanh toán</dt>
+                <dd className="font-semibold text-white">{calculatedPlan.cycle}</dd>
               </div>
-            </div>
+            </dl>
 
-            {/* Price Calculation Box */}
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-3">
-              <div className="flex justify-between text-xs text-slate-300">
-                <span>Học phí niêm yết:</span>
-                <span className="line-through text-slate-400">{formatVND(calculatedPlan.originalPrice)}</span>
+            <div className="p-4 rounded-xl bg-slate-800/70 border border-slate-700/80 space-y-3">
+              <div className="flex justify-between text-xs text-slate-400">
+                <span>Học phí niêm yết</span>
+                <span className={`font-mono tabular ${calculatedPlan.discountRate > 0 ? 'line-through text-slate-500' : 'text-white'}`}>
+                  {formatVND(calculatedPlan.originalPrice)}
+                </span>
               </div>
 
               {calculatedPlan.discountRate > 0 && (
-                <div className="flex justify-between text-xs text-emerald-400 font-semibold">
-                  <span className="flex items-center gap-1">
-                    <Tag className="w-3.5 h-3.5" />
-                    <span>Ưu đãi gói {(calculatedPlan.discountRate * 100).toFixed(0)}%:</span>
-                  </span>
-                  <span>
-                    - {formatVND(calculatedPlan.originalPrice * calculatedPlan.discountRate)}
+                <div className="flex justify-between text-xs text-emerald-400 font-medium">
+                  <span>Ưu đãi đóng theo kỳ ({(calculatedPlan.discountRate * 100).toFixed(0)}%)</span>
+                  <span className="font-mono tabular">
+                    -{formatVND(calculatedPlan.originalPrice - calculatedPlan.finalPrice)}
                   </span>
                 </div>
               )}
 
-              <div className="pt-2 border-t border-white/10 flex items-baseline justify-between">
+              <div className="pt-3 border-t border-slate-700/80 flex items-baseline justify-between gap-2">
                 <div>
-                  <span className="text-[11px] font-bold text-indigo-300 uppercase block">
-                    Học Phí Thực Thu
-                  </span>
-                  <span className="text-[10px] text-slate-400">
-                    ~ {formatVND(calculatedPlan.pricePerSession)} / buổi
+                  <span className="text-xs text-slate-300 block">Học phí thực thu</span>
+                  <span className="text-xs font-mono tabular text-slate-400">
+                    {formatVND(calculatedPlan.pricePerSession)} / buổi
                   </span>
                 </div>
-                <div className="text-right">
-                  <span className="text-2xl sm:text-3xl font-black text-amber-300 block">
-                    {formatVND(calculatedPlan.finalPrice)}
-                  </span>
-                </div>
+                <span className="text-2xl sm:text-[28px] font-bold font-mono tabular text-white">
+                  {formatVND(calculatedPlan.finalPrice)}
+                </span>
               </div>
             </div>
 
-            {/* Value Guarantees */}
-            <div className="space-y-1.5 text-[11px] text-indigo-200/70 pt-1">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Miễn phí 01 buổi kiểm tra đánh giá năng lực & học thử 1-1</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Hoàn 100% học phí buổi chưa học nếu không hài lòng</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Cung cấp tài liệu, đề thi và video xem lại trọn đời</span>
-              </div>
-            </div>
+            <ul className="space-y-2 text-xs text-slate-300">
+              <li className="flex items-start gap-2">
+                <Check className="w-3.5 h-3.5 text-[#FB923C] shrink-0 mt-0.5" strokeWidth={2} />
+                <span>Bao gồm 1 buổi kiểm tra năng lực đầu vào và học thử</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="w-3.5 h-3.5 text-[#FB923C] shrink-0 mt-0.5" strokeWidth={2} />
+                <span>Hoàn trả học phí cho các buổi chưa sử dụng theo quy định học vụ</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="w-3.5 h-3.5 text-[#FB923C] shrink-0 mt-0.5" strokeWidth={2} />
+                <span>Lưu trữ tài liệu, đề thi và video buổi học trên cổng học viên</span>
+              </li>
+            </ul>
 
-            {/* CTA Button */}
             <button
               type="button"
               onClick={handleApplyPlan}
-              className="w-full py-3.5 px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-lg shadow-amber-400/20 flex items-center justify-center gap-2 transition-all active:scale-95 group"
+              className="w-full h-11 px-5 rounded-xl btn-accent text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>Giữ Mức Học Phí Này & Đăng Ký Tư Vấn</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+              <span>Áp dụng gói này vào đăng ký tư vấn</span>
+              <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
             </button>
           </div>
         </div>

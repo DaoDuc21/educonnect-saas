@@ -1,27 +1,30 @@
 'use client';
 
-import React, { useState } from 'react';
-import { X, BookOpen, Sparkles, Check, Image as ImageIcon, GraduationCap, DollarSign, Calendar, ShieldCheck, Tag } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, Sparkles, Check } from 'lucide-react';
 import { Course, SubjectType, Tutor } from '@/types';
 import { useToast } from '@/components/shared/ToastNotification';
+import { sanitizeExternalUrl } from '@/lib/utils';
 
 interface AddCourseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAddCourse: (newCourse: Course) => void;
+  onUpdateCourse?: (updatedCourse: Course) => void;
+  editCourse?: Course | null;
   tutors: Tutor[];
 }
 
 const PRESET_BANNERS: { label: string; subject: SubjectType; url: string }[] = [
   {
-    label: 'Toán học & Luyện thi',
-    subject: 'math',
-    url: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=600&auto=format&fit=crop&q=80',
-  },
-  {
     label: 'Tiếng Anh & IELTS',
     subject: 'english',
     url: 'https://images.unsplash.com/photo-1503676260728-1c00da094a0b?w=600&auto=format&fit=crop&q=80',
+  },
+  {
+    label: 'Toán học & Luyện thi',
+    subject: 'math',
+    url: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=600&auto=format&fit=crop&q=80',
   },
   {
     label: 'Vật Lý & Khoa học',
@@ -40,7 +43,14 @@ const PRESET_BANNERS: { label: string; subject: SubjectType; url: string }[] = [
   },
 ];
 
-export function AddCourseModal({ isOpen, onClose, onAddCourse, tutors }: AddCourseModalProps) {
+export function AddCourseModal({
+  isOpen,
+  onClose,
+  onAddCourse,
+  onUpdateCourse,
+  editCourse = null,
+  tutors,
+}: AddCourseModalProps) {
   const { showToast } = useToast();
 
   const [title, setTitle] = useState('');
@@ -54,8 +64,58 @@ export function AddCourseModal({ isOpen, onClose, onAddCourse, tutors }: AddCour
   const [commitmentBadge, setCommitmentBadge] = useState('Cam kết đầu ra bằng văn bản');
   const [targetAudience, setTargetAudience] = useState('Dành cho học sinh đặt mục tiêu đạt kết quả xuất sắc');
   const [courseOverview, setCourseOverview] = useState('');
-  const [featuresText, setFeaturesText] = useState('Lộ trình cá nhân hóa 1:1\nKiểm tra định kỳ hàng tuần\nHọc lại miễn phí nếu không đạt cam kết');
+  const [featuresText, setFeaturesText] = useState(
+    'Lộ trình cá nhân hóa 1:1\nKiểm tra định kỳ hàng tuần\nHọc lại miễn phí nếu không đạt cam kết'
+  );
   const [bannerImage, setBannerImage] = useState(PRESET_BANNERS[0].url);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editCourse) {
+      setTitle(editCourse.title);
+      setSubject(editCourse.subject);
+      setGradeLevel(editCourse.gradeLevel);
+      const matchedTut = tutors.find((t) => t.name === editCourse.tutorName);
+      setSelectedTutorId(matchedTut?.id || tutors[0]?.id || '');
+      setDuration(editCourse.duration);
+      setPrice(editCourse.price);
+      setOriginalPrice(editCourse.originalPrice ?? 0);
+      setScheduleDescription(editCourse.scheduleDescription);
+      setCommitmentBadge(editCourse.commitmentBadge || '');
+      setTargetAudience(editCourse.targetAudience || '');
+      setCourseOverview(editCourse.courseOverview || '');
+      setFeaturesText((editCourse.features || []).join('\n'));
+      setBannerImage(editCourse.bannerImage);
+    } else {
+      setTitle('');
+      setSubject('english');
+      setGradeLevel('Lớp 12 & Luyện thi');
+      setSelectedTutorId(tutors[0]?.id || '');
+      setDuration('24 buổi (3 tháng)');
+      setPrice(3500000);
+      setOriginalPrice(4500000);
+      setScheduleDescription('Thứ 3 & Thứ 6 (19:30 - 21:00)');
+      setCommitmentBadge('Cam kết đầu ra bằng văn bản');
+      setTargetAudience('Dành cho học sinh đặt mục tiêu đạt kết quả xuất sắc');
+      setCourseOverview('');
+      setFeaturesText(
+        'Lộ trình cá nhân hóa 1:1\nKiểm tra định kỳ hàng tuần\nHọc lại miễn phí nếu không đạt cam kết'
+      );
+      setBannerImage(PRESET_BANNERS[0].url);
+    }
+  }, [isOpen, editCourse, tutors]);
+
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -67,47 +127,78 @@ export function AddCourseModal({ isOpen, onClose, onAddCourse, tutors }: AddCour
       return;
     }
 
+    const numericPrice = Math.max(0, Number.isFinite(price) ? price : 0);
+    const numericOriginal = Math.max(0, Number.isFinite(originalPrice) ? originalPrice : 0);
+    if (numericOriginal > 0 && numericOriginal < numericPrice) {
+      showToast('Giá gốc niêm yết phải lớn hơn hoặc bằng học phí ưu đãi!', 'warning');
+      return;
+    }
+
+    const safeBanner = sanitizeExternalUrl(bannerImage);
+    if (!safeBanner) {
+      showToast('URL ảnh bìa không hợp lệ (chỉ hỗ trợ https:// hoặc http://).', 'warning');
+      return;
+    }
+
     const tutorObj = tutors.find((t) => t.id === selectedTutorId) || tutors[0];
     const featuresList = featuresText
       .split('\n')
       .map((f) => f.trim())
       .filter((f) => f.length > 0);
 
-    const newCourse: Course = {
-      id: `course-${Date.now()}`,
+    const payload: Course = {
+      id: editCourse ? editCourse.id : `course-${Date.now()}`,
       title: title.trim(),
       subject,
       gradeLevel: gradeLevel.trim(),
-      tutorName: tutorObj ? tutorObj.name : 'Giảng viên Chuyên môn',
-      tutorTitle: tutorObj ? `${tutorObj.subject} • ${tutorObj.experienceYears || 5}+ năm kinh nghiệm` : 'Giảng viên cao cấp',
-      tutorAvatar: tutorObj ? tutorObj.avatar : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+      tutorName: tutorObj ? tutorObj.name : editCourse?.tutorName || 'Giảng viên Chuyên môn',
+      tutorTitle: tutorObj
+        ? `${tutorObj.subject} • ${tutorObj.experienceYears || 5}+ năm kinh nghiệm`
+        : editCourse?.tutorTitle || 'Giảng viên cao cấp',
+      tutorAvatar:
+        tutorObj?.avatar ||
+        editCourse?.tutorAvatar ||
+        'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80',
       duration: duration.trim(),
-      price: Number(price) || 3000000,
-      originalPrice: Number(originalPrice) || 0,
+      price: numericPrice,
+      originalPrice: numericOriginal > 0 ? numericOriginal : undefined,
       scheduleDescription: scheduleDescription.trim(),
-      rating: 5.0,
-      enrolledCount: 1,
-      maxStudents: 20,
+      rating: editCourse?.rating ?? 5.0,
+      enrolledCount: editCourse?.enrolledCount ?? 0,
+      maxStudents: editCourse?.maxStudents ?? 20,
       commitmentBadge: commitmentBadge.trim(),
       targetAudience: targetAudience.trim(),
-      courseOverview: courseOverview.trim() || `Khóa học được thiết kế chuyên sâu dành cho đối tượng ${gradeLevel}, giúp bứt phá điểm số trong thời gian ngắn nhất.`,
-      features: featuresList.length > 0 ? featuresList : ['Giáo trình chuyên sâu cập nhật 2026', 'Tương tác trực tiếp cùng Giảng viên', 'Chữa bài 1:1 tỉ mỉ'],
-      bannerImage,
+      courseOverview:
+        courseOverview.trim() ||
+        `Khóa học được thiết kế chuyên sâu dành cho đối tượng ${gradeLevel}, giúp bứt phá điểm số trong thời gian ngắn nhất.`,
+      features:
+        featuresList.length > 0
+          ? featuresList
+          : ['Giáo trình chuyên sâu', 'Tương tác trực tiếp cùng Giảng viên', 'Chữa bài 1:1 tỉ mỉ'],
+      bannerImage: safeBanner,
     };
 
-    onAddCourse(newCourse);
-    showToast(`Đã xuất bản khóa học "${newCourse.title}" ra trang web giới thiệu thành công!`, 'success');
+    if (editCourse && onUpdateCourse) {
+      onUpdateCourse(payload);
+      showToast(`Đã cập nhật khóa học "${payload.title}"!`, 'success');
+    } else {
+      onAddCourse(payload);
+      showToast(`Đã xuất bản khóa học "${payload.title}" ra trang web!`, 'success');
+    }
     onClose();
-
-    // Reset form
-    setTitle('');
-    setCourseOverview('');
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-100 my-8 relative max-h-[92vh] flex flex-col">
-        {/* Header */}
+    <div
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-100 my-8 relative max-h-[92vh] flex flex-col"
+      >
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
@@ -115,24 +206,24 @@ export function AddCourseModal({ isOpen, onClose, onAddCourse, tutors }: AddCour
             </div>
             <div>
               <h2 className="text-lg font-black text-slate-900">
-                Thêm Khóa Học Xuất Bản Ra Website
+                {editCourse ? 'Chỉnh Sửa Thông Tin Khóa Học' : 'Thêm Khóa Học Xuất Bản Ra Website'}
               </h2>
               <p className="text-xs text-slate-500">
-                Dành cho Học vụ & Chủ trung tâm quản lý danh mục khóa học Landing Page
+                Quản lý danh mục khóa học Landing Page & Cổng Học viên
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors"
+            aria-label="Đóng"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Scrollable Form Body */}
         <form onSubmit={handleSubmit} className="overflow-y-auto pr-1 space-y-4 py-4 flex-1">
-          {/* Tên khóa học */}
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
               Tên khóa học hiển thị ngoài web <span className="text-red-500">*</span>
@@ -143,11 +234,10 @@ export function AddCourseModal({ isOpen, onClose, onAddCourse, tutors }: AddCour
               placeholder="VD: IELTS Intensive 7.0+ Bứt Tốc 90 Ngày..."
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-semibold text-slate-900"
+              className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900"
             />
           </div>
 
-          {/* Grid 2 cols: Môn học & Khối lớp */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -158,10 +248,12 @@ export function AddCourseModal({ isOpen, onClose, onAddCourse, tutors }: AddCour
                 onChange={(e) => {
                   const val = e.target.value as SubjectType;
                   setSubject(val);
-                  const banner = PRESET_BANNERS.find((b) => b.subject === val);
-                  if (banner) setBannerImage(banner.url);
+                  if (!editCourse) {
+                    const banner = PRESET_BANNERS.find((b) => b.subject === val);
+                    if (banner) setBannerImage(banner.url);
+                  }
                 }}
-                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
+                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium"
               >
                 <option value="english">Tiếng Anh / IELTS</option>
                 <option value="math">Toán Học</option>
@@ -178,15 +270,13 @@ export function AddCourseModal({ isOpen, onClose, onAddCourse, tutors }: AddCour
               <input
                 type="text"
                 required
-                placeholder="VD: Lớp 10 - 12 & Luyện Thi ĐH"
                 value={gradeLevel}
                 onChange={(e) => setGradeLevel(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
+                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium"
               />
             </div>
           </div>
 
-          {/* Giảng viên phụ trách */}
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
               Giảng viên phụ trách <span className="text-red-500">*</span>
@@ -194,139 +284,117 @@ export function AddCourseModal({ isOpen, onClose, onAddCourse, tutors }: AddCour
             <select
               value={selectedTutorId}
               onChange={(e) => setSelectedTutorId(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
+              className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium"
             >
               {tutors.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.name} — {t.subject} ({t.degrees?.[0] || 'Giảng viên chuyên môn cao'})
+                  {t.name} — {t.subject}
                 </option>
               ))}
             </select>
           </div>
 
-          {/* Grid 2 cols: Học phí & Giá gốc */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Học phí ưu đãi (VND) <span className="text-red-500">*</span>
+                Học phí ưu đãi (VND, 0 = Miễn phí) <span className="text-red-500">*</span>
               </label>
               <input
                 type="number"
                 required
+                min={0}
                 step={50000}
                 value={price}
-                onChange={(e) => setPrice(Number(e.target.value))}
-                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-bold text-red-600"
+                onChange={(e) => setPrice(Math.max(0, Number(e.target.value)))}
+                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-bold text-red-600"
               />
             </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Học phí gốc niêm yết (VND, để gạch giá khuyến mãi)
+                Học phí gốc niêm yết (VND)
               </label>
               <input
                 type="number"
+                min={0}
                 step={50000}
                 value={originalPrice}
-                onChange={(e) => setOriginalPrice(Number(e.target.value))}
-                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium text-slate-500"
+                onChange={(e) => setOriginalPrice(Math.max(0, Number(e.target.value)))}
+                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-500"
               />
             </div>
           </div>
 
-          {/* Grid 2 cols: Thời lượng & Lịch học dự kiến */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Thời lượng khóa học <span className="text-red-500">*</span>
-              </label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Thời lượng khóa học *</label>
               <input
                 type="text"
                 required
-                placeholder="VD: 24 buổi (3 tháng)"
                 value={duration}
                 onChange={(e) => setDuration(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
+                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Lịch học dự kiến trong tuần <span className="text-red-500">*</span>
-              </label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Lịch học dự kiến *</label>
               <input
                 type="text"
                 required
-                placeholder="VD: Thứ 3 & Thứ 6 (19:30 - 21:00)"
                 value={scheduleDescription}
                 onChange={(e) => setScheduleDescription(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
+                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium"
               />
             </div>
           </div>
 
-          {/* Cam kết đầu ra & Mục tiêu */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Badge cam kết chất lượng
-              </label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Badge cam kết chất lượng</label>
               <input
                 type="text"
-                placeholder="VD: Cam kết 7.0+ bằng văn bản pháp lý"
                 value={commitmentBadge}
                 onChange={(e) => setCommitmentBadge(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
+                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Đối tượng phù hợp
-              </label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Đối tượng phù hợp</label>
               <input
                 type="text"
-                placeholder="VD: Học sinh ôn thi THPT QG & ĐGNL"
                 value={targetAudience}
                 onChange={(e) => setTargetAudience(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
+                className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium"
               />
             </div>
           </div>
 
-          {/* Giới thiệu tổng quan */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Tóm tắt nội dung khóa học (Overview)
-            </label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Tóm tắt nội dung khóa học</label>
             <textarea
               rows={2}
-              placeholder="Mô tả phương pháp đào tạo, mục tiêu đạt được sau khóa học..."
               value={courseOverview}
               onChange={(e) => setCourseOverview(e.target.value)}
-              className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium resize-none"
+              className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-medium resize-none"
             />
           </div>
 
-          {/* Đặc điểm nổi bật (Features) */}
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
-              Đặc điểm nổi bật (Mỗi dòng 1 điểm nhấn, hiển thị tích xanh)
+              Đặc điểm nổi bật (Mỗi dòng 1 ý)
             </label>
             <textarea
               rows={3}
-              placeholder="Giáo trình độc quyền bám sát format thi&#10;Chữa bài 1:1 tỉ mỉ từng câu&#10;Học lại miễn phí nếu không đạt cam kết"
               value={featuresText}
               onChange={(e) => setFeaturesText(e.target.value)}
-              className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium resize-none font-mono"
+              className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-mono resize-none"
             />
           </div>
 
-          {/* Chọn ảnh bìa Preset hoặc URL */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Ảnh bìa khóa học (Chọn mẫu nhanh hoặc dán URL)
-            </label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Ảnh bìa khóa học</label>
             <div className="flex flex-wrap gap-2 mb-2">
               {PRESET_BANNERS.map((preset, idx) => (
                 <button
@@ -348,38 +416,24 @@ export function AddCourseModal({ isOpen, onClose, onAddCourse, tutors }: AddCour
               required
               value={bannerImage}
               onChange={(e) => setBannerImage(e.target.value)}
-              className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-mono text-slate-600"
+              className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-600"
             />
           </div>
 
-          {/* Preview nhỏ */}
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={bannerImage} alt="Preview" className="w-16 h-12 object-cover rounded-xl shrink-0" />
-            <div className="min-w-0 flex-1">
-              <span className="text-[11px] font-bold text-slate-900 block truncate">{title || 'Tiêu đề khóa học'}</span>
-              <span className="text-[10px] text-slate-500 block truncate">{gradeLevel} • {duration}</span>
-            </div>
-            <span className="text-xs font-black text-red-600 shrink-0">
-              {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(price || 0)}
-            </span>
-          </div>
-
-          {/* Actions */}
           <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-100 transition-colors"
+              className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-100"
             >
               Hủy bỏ
             </button>
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold shadow-md transition-all flex items-center gap-2 active:scale-95"
+              className="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold shadow-md flex items-center gap-2 active:scale-95"
             >
               <Check className="w-4 h-4 text-emerald-400" />
-              <span>Xuất Bản Khóa Học Ra Website</span>
+              <span>{editCourse ? 'Lưu Thay Đổi' : 'Xuất Bản Khóa Học'}</span>
             </button>
           </div>
         </form>
