@@ -1,12 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AcademicRepository } from '@/lib/db/repositories/academic.repository';
-import { requireAuth } from '@/lib/auth/rbac';
+import { hasTutorPermission, requireAuth, requireTutorPermission } from '@/lib/auth/rbac';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
+
+  if (auth.user.role === 'tutor' && !(await hasTutorPermission('tutor.quizzes.manage'))) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: 'Giảng viên/Gia sư chưa được cấp quyền truy cập ngân hàng đề thi.',
+        code: 'TUTOR_PERMISSION_DENIED',
+        requiredPermission: 'tutor.quizzes.manage',
+      },
+      { status: 403 }
+    );
+  }
 
   const isStaff = auth.user.role === 'tutor' || auth.user.role === 'admin';
   const quizzes = await AcademicRepository.listQuizzes(isStaff);
@@ -19,7 +31,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req, ['tutor', 'admin']);
+  const auth = await requireTutorPermission(req, 'tutor.quizzes.manage');
   if (!auth.ok) return auth.response;
 
   try {

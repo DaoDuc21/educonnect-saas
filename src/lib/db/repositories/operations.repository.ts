@@ -555,7 +555,7 @@ export class OperationsRepository {
     if (!lead) throw new Error('Không tìm thấy hồ sơ tuyển sinh.');
 
     const generatedPassword = randomBytes(4).toString('hex'); // 8-char random secure temp password
-    const student = await UsersRepository.createStudent({
+    const { student } = await UsersRepository.createStudent({
       name: lead.studentName,
       grade: lead.grade,
       parentName: lead.parentName,

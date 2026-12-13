@@ -5,6 +5,7 @@ import { Search, Filter, Phone, BookOpen, MoreVertical, CheckCircle2, PauseCircl
 import { Student, Course, AttendanceRecord } from '@/types';
 import { StatusBadge } from '../shared/Badge';
 import { StudentDetailModal } from './StudentDetailModal';
+import { AvatarBadge } from '../shared/AvatarBadge';
 import { ExportDropdown } from '../common/ExportDropdown';
 import {
   exportToExcel,
@@ -180,12 +181,7 @@ export function StudentTable({ students, courses, onSelectStudent }: StudentTabl
                 {/* Student Info */}
                 <td className="py-4 px-6">
                   <div className="flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={student.avatar}
-                      alt={student.name}
-                      className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
-                    />
+                    <AvatarBadge name={student.name} avatar={student.avatar} size="sm" shape="circle" tone="red" />
                     <div>
                       <span className="font-bold text-slate-900 block text-xs md:text-sm">
                         {student.name}

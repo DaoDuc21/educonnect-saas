@@ -6,8 +6,12 @@ import { apiClient } from '@/lib/apiClient';
 import { HomeworkAssignment, HomeworkSubmission, ScheduleEvent, Student } from '@/types';
 import { useToast } from '@/components/shared/ToastNotification';
 import { PortalPageSkeleton } from '@/components/shared/PortalPageSkeleton';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { TutorPermissionNotice } from '@/components/tutor/TutorPermissionNotice';
 
 export default function TutorHomeworkPage() {
+  const { user, hasTutorPermission } = useAuth();
+  const canManageHomework = !user || hasTutorPermission('tutor.homework.manage');
   const { showToast } = useToast();
   const [homeworkList, setHomeworkList] = useState<HomeworkAssignment[]>(
     () => apiClient.peek<{ success: boolean; assignments: HomeworkAssignment[]; submissions: HomeworkSubmission[] }>('/api/homework')?.assignments || []
@@ -24,6 +28,10 @@ export default function TutorHomeworkPage() {
   const [loading, setLoading] = useState(() => !apiClient.peek('/api/homework'));
 
   const loadData = useCallback(async () => {
+    if (!canManageHomework) {
+      setLoading(false);
+      return;
+    }
     try {
       const [hwRes, evRes, stuRes] = await Promise.all([
         apiClient.get<{ success: boolean; assignments: HomeworkAssignment[]; submissions: HomeworkSubmission[] }>('/api/homework'),
@@ -39,12 +47,15 @@ export default function TutorHomeworkPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canManageHomework]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
+  if (user?.role === 'tutor' && !canManageHomework) {
+    return <TutorPermissionNotice featureName="Giao & chấm bài tập về nhà" />;
+  }
   if (loading) {
     return <PortalPageSkeleton variant="cards" label="Đang tải danh sách bài tập..." />;
   }

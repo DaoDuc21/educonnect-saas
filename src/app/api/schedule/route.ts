@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ScheduleRepository } from '@/lib/db/repositories/schedule.repository';
 import { OperationsRepository } from '@/lib/db/repositories/operations.repository';
-import { requireAdminRoles, requireAuth } from '@/lib/auth/rbac';
+import { UsersRepository } from '@/lib/db/repositories/users.repository';
+import { hasTutorPermission, requireAdminRoles, requireAuth } from '@/lib/auth/rbac';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,22 @@ export async function GET(req: NextRequest) {
 
     if (auth.user.role === 'student') {
       events = events.filter((e) => e.studentIds.includes(auth.user.id));
+    } else if (auth.user.role === 'parent') {
+      const children = await UsersRepository.listStudents(auth.user.id);
+      const childIds = new Set(children.map((c) => c.id));
+      events = events.filter((e) => e.studentIds.some((sid) => childIds.has(sid)));
     } else if (auth.user.role === 'tutor') {
+      if (!(await hasTutorPermission('tutor.schedule.view'))) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Giảng viên/Gia sư chưa được cấp quyền xem lịch dạy.',
+            code: 'TUTOR_PERMISSION_DENIED',
+            requiredPermission: 'tutor.schedule.view',
+          },
+          { status: 403 }
+        );
+      }
       events = events.filter((e) => e.tutorId === auth.user.id);
     }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ScheduleRepository } from '@/lib/db/repositories/schedule.repository';
-import { requireAdminRoles, requireAuth } from '@/lib/auth/rbac';
+import { hasTutorPermission, requireAdminRoles, requireAuth } from '@/lib/auth/rbac';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (!isWhiteboardOrSlidesOnly) {
       const adminCheck = await requireAdminRoles(req, ['super_admin', 'academic_coordinator']);
       if (!adminCheck.ok) return adminCheck.response;
-    } else if (auth.user.role !== 'admin' && auth.user.role !== 'tutor') {
+    } else if (auth.user.role === 'tutor') {
+      if (!(await hasTutorPermission('tutor.schedule.view'))) {
+        return NextResponse.json(
+          { success: false, error: 'Giảng viên/Gia sư chưa được cấp quyền thao tác lớp học.', code: 'TUTOR_PERMISSION_DENIED' },
+          { status: 403 }
+        );
+      }
+      const all = await ScheduleRepository.listAll();
+      const targetEv = all.find((e) => e.id === params.id);
+      if (targetEv && targetEv.tutorId !== auth.user.id) {
+        return NextResponse.json({ success: false, error: 'Bạn không phụ trách buổi học này.' }, { status: 403 });
+      }
+    } else if (auth.user.role !== 'admin') {
       return NextResponse.json({ success: false, error: 'Không có quyền cập nhật nội dung buổi học.' }, { status: 403 });
     }
 

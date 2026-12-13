@@ -11,6 +11,7 @@ import type {
   CourseResource,
   HomeworkAssignment,
   HomeworkSubmission,
+  ParentAccount,
   Quiz,
   QuizSubmission,
   RolePermission,
@@ -32,6 +33,7 @@ import {
   mockTuitionInvoices,
   mockTutors,
 } from '@/data/mockData';
+import { normalizePermissionsMatrix } from '@/lib/auth/permissions';
 import { mockAdmissionsLeads } from '@/data/mockAdmissions';
 import { mockHomeworkAssignments, mockHomeworkSubmissions } from '@/data/mockHomework';
 import { mockCourseResources } from '@/data/mockResources';
@@ -49,6 +51,8 @@ export interface StoredUserRecord {
   title: string;
   phone: string;
   department: string;
+  address?: string;
+  notes?: string;
   status: 'active' | 'suspended';
   lastLogin: string;
 }
@@ -233,6 +237,45 @@ const SEED_USERS: StoredUserRecord[] = [
     department: 'Hội Phụ Huynh',
     status: 'active',
     lastLogin: 'Hôm nay',
+  },
+  {
+    id: 'par-3',
+    email: 'tuan.tran@educonnect.vn',
+    passwordHash: 'scrypt$620f4780df913bdd57979f3b1977b0fa$ead5cc9cbf4dcee1a713a23f69c48053160a43dfc095ea899717ad65ac6e8cfa0e491ab9f03a137aa850ffa43601d5aee3b520548603da977b98ff34d24dbee1',
+    name: 'Anh Trần Quốc Tuấn',
+    avatar: '',
+    role: 'parent',
+    title: 'Phụ Huynh Em Trần Gia Bảo',
+    phone: '0977 456 123',
+    department: 'Hội Phụ Huynh',
+    status: 'active',
+    lastLogin: 'Chưa đăng nhập',
+  },
+  {
+    id: 'par-4',
+    email: 'lan.pham@educonnect.vn',
+    passwordHash: 'scrypt$620f4780df913bdd57979f3b1977b0fa$ead5cc9cbf4dcee1a713a23f69c48053160a43dfc095ea899717ad65ac6e8cfa0e491ab9f03a137aa850ffa43601d5aee3b520548603da977b98ff34d24dbee1',
+    name: 'Chị Phạm Thị Lan',
+    avatar: '',
+    role: 'parent',
+    title: 'Phụ Huynh Em Phạm Khánh Linh',
+    phone: '0983 221 100',
+    department: 'Hội Phụ Huynh',
+    status: 'active',
+    lastLogin: 'Chưa đăng nhập',
+  },
+  {
+    id: 'par-5',
+    email: 'dung.le@educonnect.vn',
+    passwordHash: 'scrypt$620f4780df913bdd57979f3b1977b0fa$ead5cc9cbf4dcee1a713a23f69c48053160a43dfc095ea899717ad65ac6e8cfa0e491ab9f03a137aa850ffa43601d5aee3b520548603da977b98ff34d24dbee1',
+    name: 'Anh Lê Quang Dũng',
+    avatar: '',
+    role: 'parent',
+    title: 'Phụ Huynh Em Lê Minh Khôi',
+    phone: '0966 334 556',
+    department: 'Hội Phụ Huynh',
+    status: 'active',
+    lastLogin: 'Chưa đăng nhập',
   },
 ];
 
@@ -465,7 +508,7 @@ export function buildProductionInitialState(): MemoryDatabaseState {
     sessions: new Map(),
     revokedSessions: new Set(),
     revokedUsersBefore: new Map(),
-    permissions: JSON.parse(JSON.stringify(mockPermissionsMatrix)),
+    permissions: normalizePermissionsMatrix(mockPermissionsMatrix),
     classrooms: [defaultOnlineRoom],
     tutors: [],
     tutorAvailability: [],
@@ -824,11 +867,11 @@ function buildDemoInitialState(): MemoryDatabaseState {
     sessions: new Map(),
     revokedSessions: new Set(),
     revokedUsersBefore: new Map(),
-    permissions: JSON.parse(JSON.stringify(mockPermissionsMatrix)),
+    permissions: normalizePermissionsMatrix(mockPermissionsMatrix),
     classrooms: JSON.parse(JSON.stringify(mockClassrooms)),
-    tutors: tutorsCopy,
+    tutors: enrichTutorsWithUsers(tutorsCopy, SEED_USERS),
     tutorAvailability,
-    students: JSON.parse(JSON.stringify(mockStudents)),
+    students: enrichStudentsWithUsers(JSON.parse(JSON.stringify(mockStudents)), SEED_USERS),
     courses: coursesCopy,
     registrations,
     events: buildUnifiedEvents(),
@@ -886,4 +929,64 @@ export function toAdminAccounts(users: StoredUserRecord[]): AdminAccount[] {
       lastLogin: u.lastLogin,
       phone: u.phone,
     }));
+}
+
+export function enrichTutorsWithUsers(tutors: Tutor[], users: StoredUserRecord[]): Tutor[] {
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  return tutors.map((t) => {
+    const u = userMap.get(t.id);
+    return {
+      ...t,
+      tutorType: t.tutorType || 'instructor',
+      status: t.status || u?.status || 'active',
+      lastLogin: t.lastLogin || u?.lastLogin || 'Chưa đăng nhập',
+      department: t.department ?? u?.department ?? '',
+      email: t.email || u?.email || '',
+      phone: t.phone ?? u?.phone ?? '',
+      avatar: t.avatar !== undefined ? t.avatar : u?.avatar || '',
+    };
+  });
+}
+
+export function enrichStudentsWithUsers(students: Student[], users: StoredUserRecord[]): Student[] {
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  return students.map((s) => {
+    const u = userMap.get(s.id);
+    return {
+      ...s,
+      email: s.email || u?.email || '',
+      accountStatus: s.accountStatus || u?.status || (s.status === 'suspended' ? 'suspended' : 'active'),
+      lastLogin: s.lastLogin || u?.lastLogin || 'Chưa đăng nhập',
+    };
+  });
+}
+
+export function toParentAccounts(users: StoredUserRecord[], students: Student[]): ParentAccount[] {
+  const childrenByParent = new Map<string, Student[]>();
+  for (const stu of students) {
+    if (!stu.parentId) continue;
+    const list = childrenByParent.get(stu.parentId) || [];
+    list.push(stu);
+    childrenByParent.set(stu.parentId, list);
+  }
+
+  return users
+    .filter((u) => u.role === 'parent')
+    .map((u) => {
+      const children = childrenByParent.get(u.id) || [];
+      return {
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        phone: u.phone || '',
+        avatar: u.avatar || '',
+        title: u.title || '',
+        status: u.status,
+        lastLogin: u.lastLogin || 'Chưa đăng nhập',
+        childrenIds: children.map((c) => c.id),
+        childrenNames: children.map((c) => c.name),
+        address: u.address || '',
+        notes: u.notes || '',
+      };
+    });
 }

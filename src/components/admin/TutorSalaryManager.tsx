@@ -20,6 +20,7 @@ import {
   Printer
 } from 'lucide-react';
 import { ExportDropdown } from '../common/ExportDropdown';
+import { AvatarBadge } from '../shared/AvatarBadge';
 import { exportToExcel, exportToCSV, printFormattedTable, TUTOR_PAYROLL_COLUMNS } from '@/lib/exportUtils';
 
 interface TutorSalaryManagerProps {
@@ -275,11 +276,7 @@ export const TutorSalaryManager: React.FC<TutorSalaryManagerProps> = ({
                     {/* Tutor Profile */}
                     <td className="py-4 px-5">
                       <div className="flex items-center gap-3">
-                        <img
-                          src={tutor.avatar}
-                          alt={tutor.name}
-                          className="w-10 h-10 rounded-full object-cover border border-slate-200"
-                        />
+                        <AvatarBadge name={tutor.name} avatar={tutor.avatar} size="md" shape="circle" tone="red" />
                         <div>
                           <div className="font-semibold text-slate-900">{tutor.name}</div>
                           <div className="text-xs text-slate-400">{tutor.email}</div>

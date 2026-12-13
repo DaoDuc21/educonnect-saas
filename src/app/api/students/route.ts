@@ -24,11 +24,27 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     if (!body.name?.trim()) {
-      return NextResponse.json({ success: false, error: 'Tên học sinh là bắt buộc.' }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: 'Tên học sinh là bắt buộc.' },
+        { status: 400 }
+      );
     }
-    const created = await UsersRepository.createStudent(body);
-    return NextResponse.json({ success: true, data: created }, { status: 201 });
+    const result = await UsersRepository.createStudent(body);
+    return NextResponse.json(
+      {
+        success: true,
+        data: result.student,
+        generatedPassword: result.generatedPassword,
+        createdParent: result.createdParent,
+        parentGeneratedPassword: result.parentGeneratedPassword,
+      },
+      {
+        status: 201,
+        headers: { 'Cache-Control': 'no-store' },
+      }
+    );
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    const status = Number(error?.statusCode) || 400;
+    return NextResponse.json({ success: false, error: error.message }, { status });
   }
 }

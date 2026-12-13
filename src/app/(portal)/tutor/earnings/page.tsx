@@ -10,9 +10,13 @@ import { AttendanceRecord, HomeworkAssignment, ScheduleEvent, Tutor } from '@/ty
 import { CheckSquare } from 'lucide-react';
 import { useToast } from '@/components/shared/ToastNotification';
 import { PortalPageSkeleton } from '@/components/shared/PortalPageSkeleton';
+import { TutorPermissionNotice } from '@/components/tutor/TutorPermissionNotice';
 
 export default function TutorEarningsPage() {
-  const { user } = useAuth();
+  const { user, hasTutorPermission } = useAuth();
+  const canViewEarnings = !user || hasTutorPermission('tutor.earnings.view');
+  const canDoAttendance = !user || hasTutorPermission('tutor.attendance.manage');
+  const canDoHomework = !user || hasTutorPermission('tutor.homework.manage');
   const { showToast } = useToast();
   const [events, setEvents] = useState<ScheduleEvent[]>(
     () => apiClient.peek<{ success: boolean; data: ScheduleEvent[] }>('/api/schedule')?.data || []
@@ -31,13 +35,18 @@ export default function TutorEarningsPage() {
   const userId = user?.id;
 
   const loadData = useCallback(async () => {
-    if (!userId) return;
+    if (!userId || !canViewEarnings) {
+      setLoading(false);
+      return;
+    }
     try {
-      const [evRes, attRes, tutRes] = await Promise.all([
-        apiClient.get<{ success: boolean; data: ScheduleEvent[] }>('/api/schedule'),
-        apiClient.get<{ success: boolean; data: AttendanceRecord[] }>('/api/attendance'),
-        apiClient.get<{ success: boolean; data: Tutor[] }>('/api/tutors'),
+      const [evRes, tutRes] = await Promise.all([
+        apiClient.get<{ success: boolean; data: ScheduleEvent[] }>('/api/schedule').catch(() => ({ data: [] as ScheduleEvent[] })),
+        apiClient.get<{ success: boolean; data: Tutor[] }>('/api/tutors').catch(() => ({ data: [] as Tutor[] })),
       ]);
+      const attRes = canDoAttendance
+        ? await apiClient.get<{ success: boolean; data: AttendanceRecord[] }>('/api/attendance').catch(() => ({ data: [] as AttendanceRecord[] }))
+        : { data: [] as AttendanceRecord[] };
       setEvents(evRes.data || []);
       setAttendance(attRes.data || []);
       setTutorProfile((tutRes.data || []).find((t) => t.id === userId) || null);
@@ -46,13 +55,16 @@ export default function TutorEarningsPage() {
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [userId, canViewEarnings, canDoAttendance]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
   if (!user) return null;
+  if (user.role === 'tutor' && !canViewEarnings) {
+    return <TutorPermissionNotice featureName="Thu nhập & bảng kê thù lao" />;
+  }
   if (loading) {
     return <PortalPageSkeleton variant="dashboard" label="Đang tải bảng kê thù lao..." />;
   }
@@ -83,7 +95,7 @@ export default function TutorEarningsPage() {
               : 'Liên hệ Điều phối Học vụ để nhận lịch dạy mới.'}
           </p>
         </div>
-        {nextClass && (
+        {nextClass && canDoAttendance && (
           <button
             type="button"
             onClick={() => setIsAttendanceOpen(true)}
@@ -112,7 +124,7 @@ export default function TutorEarningsPage() {
             showToast(err.message || 'Không thể lưu điểm danh.', 'warning');
           }
         }}
-        onOpenHomeworkModal={() => setIsCreateHwOpen(true)}
+        onOpenHomeworkModal={canDoHomework ? () => setIsCreateHwOpen(true) : undefined}
       />
 
       <CreateHomeworkModal

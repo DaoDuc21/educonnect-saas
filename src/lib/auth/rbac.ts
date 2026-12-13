@@ -1,6 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { AdminRole, AuthUser, UserRole } from '@/types';
+import type { AdminRole, AuthUser, TutorPermissionKey, UserRole } from '@/types';
+import { UsersRepository } from '@/lib/db/repositories/users.repository';
+import {
+  extractEnabledTutorPermissions,
+  getCachedPermissionsMatrix,
+  invalidatePermissionsCache,
+  resolveTutorPermissionFromList,
+  setCachedPermissionsMatrix,
+} from './permissions';
 import { getCurrentUserFromRequest } from './session';
+
+export { invalidatePermissionsCache };
+
+async function getCachedPermissions() {
+  const cached = getCachedPermissionsMatrix();
+  if (cached) return cached;
+  const items = await UsersRepository.listPermissions();
+  setCachedPermissionsMatrix(items);
+  return items;
+}
+
+export async function hasTutorPermission(permissionKey: string): Promise<boolean> {
+  const matrix = await getCachedPermissions();
+  return resolveTutorPermissionFromList(matrix, permissionKey);
+}
+
+export async function getEnabledTutorPermissions(): Promise<string[]> {
+  const matrix = await getCachedPermissions();
+  return extractEnabledTutorPermissions(matrix);
+}
 
 export interface AuthGuardSuccess {
   ok: true;
@@ -55,6 +83,36 @@ export async function requireAdminRoles(
       ok: false,
       response: NextResponse.json(
         { success: false, error: 'Cấp bậc quản trị của bạn không có quyền thực hiện thao tác này.' },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return auth;
+}
+
+export async function requireTutorPermission(
+  req: NextRequest,
+  permissionKey: TutorPermissionKey
+): Promise<AuthGuardResult> {
+  const auth = await requireAuth(req, ['tutor', 'admin']);
+  if (!auth.ok) return auth;
+
+  if (auth.user.role === 'admin') {
+    return auth;
+  }
+
+  const allowed = await hasTutorPermission(permissionKey);
+  if (!allowed) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          success: false,
+          error: 'Giảng viên/Gia sư chưa được cấp quyền thực hiện chức năng này.',
+          code: 'TUTOR_PERMISSION_DENIED',
+          requiredPermission: permissionKey,
+        },
         { status: 403 }
       ),
     };

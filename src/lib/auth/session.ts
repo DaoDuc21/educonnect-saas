@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
-import { AuthUser } from '@/types';
+import type { AdminRole, AuthUser, UserRole } from '@/types';
 import { isDbReachable, query } from '@/lib/db/client';
 import { cache } from '@/lib/db/redis';
-import { getMemoryStore, StoredUserRecord } from '@/lib/db/memoryStore';
+import { getMemoryStore } from '@/lib/db/memoryStore';
+import type { StoredUserRecord } from '@/lib/db/memoryStore';
 import { markMemoryStoreDirty } from '@/lib/db/persistence';
 import {
   SESSION_COOKIE_NAME,
@@ -121,11 +122,13 @@ export async function createSession(
     await query(`UPDATE users SET last_login = NOW() WHERE id = $1`, [user.id]);
   } else {
     const mem = getMemoryStore();
+    const revokedBefore = mem.revokedUsersBefore.get(user.id) || 0;
+    const createdAt = Math.max(Date.now(), revokedBefore + 1);
     mem.sessions.set(sessionId, {
       id: sessionId,
       userId: user.id,
       expiresAt,
-      createdAt: Date.now(),
+      createdAt,
     });
     const memUser = mem.users.find((u) => u.id === user.id);
     if (memUser) {

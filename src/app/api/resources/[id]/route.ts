@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AcademicRepository } from '@/lib/db/repositories/academic.repository';
-import { requireAuth } from '@/lib/auth/rbac';
+import { requireTutorPermission } from '@/lib/auth/rbac';
 
 export const dynamic = 'force-dynamic';
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireAuth(req, ['tutor', 'admin']);
+  const auth = await requireTutorPermission(req, 'tutor.resources.manage');
   if (!auth.ok) return auth.response;
 
   try {
@@ -24,7 +24,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireAuth(req, ['tutor', 'admin']);
+  const auth = await requireTutorPermission(req, 'tutor.resources.manage');
   if (!auth.ok) return auth.response;
 
   try {

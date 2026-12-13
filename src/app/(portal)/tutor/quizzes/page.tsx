@@ -6,8 +6,12 @@ import { apiClient } from '@/lib/apiClient';
 import { Course, Quiz } from '@/types';
 import { useToast } from '@/components/shared/ToastNotification';
 import { PortalPageSkeleton } from '@/components/shared/PortalPageSkeleton';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { TutorPermissionNotice } from '@/components/tutor/TutorPermissionNotice';
 
 export default function TutorQuizzesPage() {
+  const { user, hasTutorPermission } = useAuth();
+  const canManageQuizzes = !user || hasTutorPermission('tutor.quizzes.manage');
   const { showToast } = useToast();
   const [quizzes, setQuizzes] = useState<Quiz[]>(
     () => apiClient.peek<{ success: boolean; quizzes: Quiz[] }>('/api/quizzes')?.quizzes || []
@@ -18,6 +22,10 @@ export default function TutorQuizzesPage() {
   const [loading, setLoading] = useState(() => !apiClient.peek('/api/quizzes'));
 
   const loadData = useCallback(async () => {
+    if (!canManageQuizzes) {
+      setLoading(false);
+      return;
+    }
     try {
       const [qRes, cRes] = await Promise.all([
         apiClient.get<{ success: boolean; quizzes: Quiz[] }>('/api/quizzes'),
@@ -30,12 +38,15 @@ export default function TutorQuizzesPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canManageQuizzes]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
+  if (user?.role === 'tutor' && !canManageQuizzes) {
+    return <TutorPermissionNotice featureName="Ngân hàng đề thi kiểm tra" />;
+  }
   if (loading) {
     return <PortalPageSkeleton variant="cards" label="Đang tải ngân hàng đề thi..." />;
   }

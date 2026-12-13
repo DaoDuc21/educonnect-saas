@@ -1,4 +1,5 @@
 import type { ScheduleEvent, Student, Tutor, TuitionInvoice, AttendanceRecord, Course, HabitProgressItem, AdminAccount, RolePermission, Classroom } from '@/types';
+import { DEFAULT_PERMISSIONS_MATRIX } from '@/lib/auth/permissions';
 
 export const mockTutors: Tutor[] = [
   {
@@ -869,85 +870,4 @@ export const mockAdminAccounts: AdminAccount[] = [
   },
 ];
 
-export const mockPermissionsMatrix: RolePermission[] = [
-  {
-    id: 'perm-1',
-    module: 'Master Schedule',
-    action: 'Xem lịch tuần',
-    label: 'Khung nhìn lịch tổng quan',
-    description: 'Truy cập xem thời khóa biểu 7 ngày toàn trung tâm',
-    super_admin: true,
-    academic_coordinator: true,
-    admissions: true,
-  },
-  {
-    id: 'perm-2',
-    module: 'Master Schedule',
-    action: 'Xếp lịch & Thêm buổi học',
-    label: 'Thêm, sửa, dời lịch học',
-    description: 'Điều phối ca dạy, gán phòng học và xếp gia sư',
-    super_admin: true,
-    academic_coordinator: true,
-    admissions: false,
-  },
-  {
-    id: 'perm-3',
-    module: 'Học Sinh',
-    action: 'Ghi danh & Quản lý học viên',
-    label: 'Hồ sơ học sinh',
-    description: 'Thêm học sinh mới, chỉnh sửa thông tin, đổi lớp',
-    super_admin: true,
-    academic_coordinator: true,
-    admissions: true,
-  },
-  {
-    id: 'perm-4',
-    module: 'Học Phí',
-    action: 'Xem báo cáo doanh thu & KPI',
-    label: 'Bảng theo dõi tài chính',
-    description: 'Xem 3 thẻ KPI dự thu, đã thu, nợ đọng học phí',
-    super_admin: true,
-    academic_coordinator: true,
-    admissions: false,
-  },
-  {
-    id: 'perm-5',
-    module: 'Học Phí',
-    action: 'Duyệt thu tiền & Gửi nhắc nợ',
-    label: 'Xử lý hóa đơn VietQR',
-    description: 'Xác nhận thanh toán, gửi nhắc Zalo/SMS cho phụ huynh',
-    super_admin: true,
-    academic_coordinator: false,
-    admissions: false,
-  },
-  {
-    id: 'perm-6',
-    module: 'Gia Sư & Lương',
-    action: 'Điều chỉnh & Duyệt lương gia sư',
-    label: 'Bảng kê tiết dạy & Duyệt lương',
-    description: 'Điều chỉnh đơn giá/giờ, tính toán và duyệt bảng chi trả',
-    super_admin: true,
-    academic_coordinator: false,
-    admissions: false,
-  },
-  {
-    id: 'perm-7',
-    module: 'Tuyển Sinh',
-    action: 'Tiếp nhận & Gửi yêu cầu cấp tài khoản',
-    label: 'Quản lý phễu tuyển sinh & ghi danh',
-    description: 'Tư vấn ghi danh và chuyển gửi Admin duyệt cấp tài khoản',
-    super_admin: true,
-    academic_coordinator: false,
-    admissions: true,
-  },
-  {
-    id: 'perm-8',
-    module: 'Hệ Thống',
-    action: 'Phân quyền & Cấp tài khoản hệ thống',
-    label: 'Quản trị viên & Phê duyệt tài khoản',
-    description: 'Duyệt yêu cầu cấp tài khoản học sinh, phân quyền hệ thống',
-    super_admin: true,
-    academic_coordinator: false,
-    admissions: false,
-  },
-];
+export const mockPermissionsMatrix: RolePermission[] = DEFAULT_PERMISSIONS_MATRIX;

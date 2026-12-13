@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS users (
     title VARCHAR(100) DEFAULT '',
     phone VARCHAR(30) DEFAULT '',
     department VARCHAR(100) DEFAULT '',
+    address TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
     status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'inactive')),
     last_login TIMESTAMPTZ,
     version INT DEFAULT 1,
@@ -62,6 +64,8 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 
 CREATE TABLE IF NOT EXISTS role_permissions (
     id VARCHAR(50) PRIMARY KEY,
+    perm_key VARCHAR(100),
+    scope VARCHAR(20) DEFAULT 'admin',
     module VARCHAR(100) NOT NULL,
     action VARCHAR(100) NOT NULL,
     label VARCHAR(255) NOT NULL,
@@ -69,6 +73,7 @@ CREATE TABLE IF NOT EXISTS role_permissions (
     super_admin BOOLEAN NOT NULL DEFAULT TRUE,
     academic_coordinator BOOLEAN NOT NULL DEFAULT FALSE,
     admissions BOOLEAN NOT NULL DEFAULT FALSE,
+    tutor BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -100,12 +105,16 @@ CREATE TABLE IF NOT EXISTS tutor_profiles (
     id VARCHAR(50) PRIMARY KEY,
     user_id VARCHAR(50) NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     subject VARCHAR(100) NOT NULL,
+    tutor_type VARCHAR(20) DEFAULT 'instructor' CHECK (tutor_type IN ('instructor', 'tutor')),
     hourly_rate NUMERIC(12, 2) DEFAULT 0,
+    hourly_rate_notes TEXT DEFAULT '',
     rating NUMERIC(3, 2) DEFAULT 5.0,
     completed_hours_month NUMERIC(6, 1) DEFAULT 0,
     total_earnings_month NUMERIC(14, 2) DEFAULT 0,
     active_classes_count INT DEFAULT 0,
     salary_status VARCHAR(30) DEFAULT 'approved',
+    approved_at TEXT DEFAULT '',
+    approved_by TEXT DEFAULT '',
     degrees TEXT[] DEFAULT '{}',
     experience_years INT DEFAULT 1,
     achievements TEXT[] DEFAULT '{}',
@@ -121,6 +130,9 @@ CREATE TABLE IF NOT EXISTS student_profiles (
     user_id VARCHAR(50) NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     parent_id VARCHAR(50) REFERENCES users(id) ON DELETE SET NULL,
     grade VARCHAR(50) NOT NULL,
+    school VARCHAR(255) DEFAULT '',
+    target_goal TEXT DEFAULT '',
+    enrolled_courses TEXT[] DEFAULT '{}',
     overall_progress INT DEFAULT 0,
     status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'completed')),
     tuition_status VARCHAR(20) DEFAULT 'paid' CHECK (tuition_status IN ('paid', 'pending', 'overdue')),

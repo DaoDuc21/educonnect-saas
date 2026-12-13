@@ -38,6 +38,14 @@ async function apiFetch(path, { method = 'GET', cookie = '', body } = {}) {
   return { res, status: res.status, json };
 }
 
+async function loginAndGetCookie(email, password) {
+  const result = await apiFetch('/api/auth/login', {
+    method: 'POST',
+    body: { email, password },
+  });
+  return { ...result, cookie: extractSessionCookie(result.res) };
+}
+
 describe('EduConnect Full-Stack HTTP API Integration', () => {
   let adminCookie = '';
   let student1Cookie = '';
@@ -231,6 +239,148 @@ describe('EduConnect Full-Stack HTTP API Integration', () => {
     assert.ok(admDbRes.json.persistence);
     assert.ok(admDbRes.json.persistence.revision >= 0);
     assert.ok(admDbRes.json.persistence.stats.students > 0);
+  });
+
+  it('provisions Tutor/Student/Parent credentials, enforces live Tutor RBAC, and revokes sessions on reset/suspend', async () => {
+    const suffix = Date.now();
+    const tutorEmail = `gv.test.${suffix}@taskeduca.id.vn`;
+
+    // 1. Create a Tutor with auto-generated strong password
+    const createTutorRes = await apiFetch('/api/tutors', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        name: 'Cô Test Giảng Viên',
+        email: tutorEmail,
+        tutorType: 'tutor',
+        subject: 'Tiếng Anh IELTS',
+        hourlyRate: 400000,
+        experienceYears: 4,
+      },
+    });
+    assert.equal(createTutorRes.status, 201);
+    assert.ok(createTutorRes.json.generatedPassword);
+    const createdTutorId = createTutorRes.json.data.id;
+    assert.equal(createTutorRes.json.data.tutorType, 'tutor');
+
+    // Duplicate email rejected with 409
+    const dupTutorRes = await apiFetch('/api/tutors', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { name: 'Trùng Email', email: tutorEmail, subject: 'Toán' },
+    });
+    assert.equal(dupTutorRes.status, 409);
+
+    // 2. Log in with the provisioned Tutor password
+    const tutorLogin = await loginAndGetCookie(tutorEmail, createTutorRes.json.generatedPassword);
+    assert.equal(tutorLogin.res.status, 200);
+    const tutorMe = await apiFetch('/api/auth/me', { cookie: tutorLogin.cookie });
+    assert.equal(tutorMe.status, 200);
+    assert.ok(Array.isArray(tutorMe.json.tutorPermissions));
+    assert.ok(tutorMe.json.tutorPermissions.includes('tutor.homework.manage'));
+
+    // 3. Turn off tutor.homework.manage -> Tutor API must return 403
+    const disablePerm = await apiFetch('/api/permissions', {
+      method: 'PATCH',
+      cookie: adminCookie,
+      body: { permissionId: 'perm-tutor-3', role: 'tutor', enabled: false },
+    });
+    assert.equal(disablePerm.status, 200);
+
+    const blockedHwRes = await apiFetch('/api/homework', {
+      method: 'POST',
+      cookie: tutorLogin.cookie,
+      body: { title: 'Blocked HW', sessionTitle: 'Test', dueDate: '2026-12-30', studentIds: [] },
+    });
+    assert.equal(blockedHwRes.status, 403);
+    assert.equal(blockedHwRes.json.code, 'TUTOR_PERMISSION_DENIED');
+
+    // Restore permission -> Tutor API succeeds (201)
+    const enablePerm = await apiFetch('/api/permissions', {
+      method: 'PATCH',
+      cookie: adminCookie,
+      body: { permissionId: 'perm-tutor-3', role: 'tutor', enabled: true },
+    });
+    assert.equal(enablePerm.status, 200);
+    const allowedHwRes = await apiFetch('/api/homework', {
+      method: 'POST',
+      cookie: tutorLogin.cookie,
+      body: { title: 'Allowed HW', sessionTitle: 'Test', dueDate: '2026-12-30', studentIds: [] },
+    });
+    assert.equal(allowedHwRes.status, 201);
+
+    // 4. Create Student #1 with new linked Parent, then Student #2 linked to same Parent
+    const stu1Email = `hs1.${suffix}@taskeduca.id.vn`;
+    const parentEmail = `ph.${suffix}@taskeduca.id.vn`;
+    const createStu1 = await apiFetch('/api/students', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        name: 'Học Sinh Một',
+        email: stu1Email,
+        grade: 'Lớp 10',
+        parentMode: 'create',
+        newParent: {
+          name: 'Phụ Huynh Hai Con',
+          email: parentEmail,
+          phone: '0901234567',
+        },
+      },
+    });
+    assert.equal(createStu1.status, 201);
+    assert.ok(createStu1.json.generatedPassword);
+    assert.ok(createStu1.json.createdParent);
+    assert.ok(createStu1.json.parentGeneratedPassword);
+    const createdParentId = createStu1.json.createdParent.id;
+
+    const stu2Email = `hs2.${suffix}@taskeduca.id.vn`;
+    const createStu2 = await apiFetch('/api/students', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        name: 'Học Sinh Hai',
+        email: stu2Email,
+        grade: 'Lớp 7',
+        parentMode: 'existing',
+        parentId: createdParentId,
+      },
+    });
+    assert.equal(createStu2.status, 201);
+
+    const parentLogin = await loginAndGetCookie(parentEmail, createStu1.json.parentGeneratedPassword);
+    assert.equal(parentLogin.res.status, 200);
+    const parentChildrenRes = await apiFetch('/api/students', { cookie: parentLogin.cookie });
+    assert.equal(parentChildrenRes.status, 200);
+    assert.equal(parentChildrenRes.json.data.length, 2);
+
+    // 5. Reset Tutor password -> old session invalidated (401), new password works (200)
+    const resetRes = await apiFetch(`/api/users/${encodeURIComponent(createdTutorId)}/reset-password`, {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { autoGenerate: true },
+    });
+    assert.equal(resetRes.status, 200);
+    assert.ok(resetRes.json.generatedPassword);
+
+    const oldTutorSession = await apiFetch('/api/auth/me', { cookie: tutorLogin.cookie });
+    assert.equal(oldTutorSession.status, 401);
+
+    const reloginTutor = await loginAndGetCookie(tutorEmail, resetRes.json.generatedPassword);
+    assert.equal(reloginTutor.res.status, 200);
+
+    // 6. Suspend Tutor -> active session revoked (401) and login rejected (403)
+    const suspendRes = await apiFetch(`/api/users/${encodeURIComponent(createdTutorId)}`, {
+      method: 'PATCH',
+      cookie: adminCookie,
+      body: { status: 'suspended' },
+    });
+    assert.equal(suspendRes.status, 200);
+
+    const suspendedMe = await apiFetch('/api/auth/me', { cookie: reloginTutor.cookie });
+    assert.equal(suspendedMe.status, 401);
+
+    const suspendedLogin = await loginAndGetCookie(tutorEmail, resetRes.json.generatedPassword);
+    assert.equal(suspendedLogin.res.status, 403);
   });
 
   it('POST /api/auth/logout clears session (200) and /login?expired=1 breaks stale cookie loops', async () => {

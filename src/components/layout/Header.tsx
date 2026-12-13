@@ -38,6 +38,7 @@ interface HeaderProps {
   onSendMessage?: (conversationId: string, content: string) => void | Promise<void>;
   onMarkConversationAsRead?: (conversationId: string) => void;
   onToggleMobileMenu?: () => void;
+  hideQuickChat?: boolean;
 }
 
 export const Header = React.memo(function Header({
@@ -59,6 +60,7 @@ export const Header = React.memo(function Header({
   onSendMessage = () => {},
   onMarkConversationAsRead = () => {},
   onToggleMobileMenu,
+  hideQuickChat = false,
 }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -189,20 +191,22 @@ export const Header = React.memo(function Header({
               onNavigateTab={onNavigateTab}
             />
 
-            <button
-              type="button"
-              onClick={() => setIsQuickChatOpen(true)}
-              className="w-9 h-9 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-center text-[#475569] hover:text-[#0F172A] transition-colors relative cursor-pointer"
-              title="Tin nhắn & liên lạc"
-              aria-label="Mở hộp chat nhanh"
-            >
-              <MessageSquare className="w-4 h-4" strokeWidth={1.75} />
-              {totalUnreadMessages > 0 && (
-                <span className="min-w-[16px] h-4 px-1 rounded bg-[#DC2626] text-white text-[10px] font-mono tabular flex items-center justify-center absolute -top-1 -right-1">
-                  {totalUnreadMessages}
-                </span>
-              )}
-            </button>
+            {!hideQuickChat && (
+              <button
+                type="button"
+                onClick={() => setIsQuickChatOpen(true)}
+                className="w-9 h-9 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-center text-[#475569] hover:text-[#0F172A] transition-colors relative cursor-pointer"
+                title="Tin nhắn & liên lạc"
+                aria-label="Mở hộp chat nhanh"
+              >
+                <MessageSquare className="w-4 h-4" strokeWidth={1.75} />
+                {totalUnreadMessages > 0 && (
+                  <span className="min-w-[16px] h-4 px-1 rounded bg-[#DC2626] text-white text-[10px] font-mono tabular flex items-center justify-center absolute -top-1 -right-1">
+                    {totalUnreadMessages}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
           {currentRole === 'admin' &&

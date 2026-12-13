@@ -6,21 +6,32 @@ import { apiClient } from '@/lib/apiClient';
 import { ScheduleEvent } from '@/types';
 import { getVietnameseDayLabel } from '@/lib/utils';
 import { PortalPageSkeleton } from '@/components/shared/PortalPageSkeleton';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { TutorPermissionNotice } from '@/components/tutor/TutorPermissionNotice';
 
 export default function TutorClassesPage() {
+  const { user, hasTutorPermission } = useAuth();
+  const canViewSchedule = !user || hasTutorPermission('tutor.schedule.view');
   const [events, setEvents] = useState<ScheduleEvent[]>(
     () => apiClient.peek<{ success: boolean; data: ScheduleEvent[] }>('/api/schedule')?.data || []
   );
   const [loading, setLoading] = useState(() => !apiClient.peek('/api/schedule'));
 
   useEffect(() => {
+    if (!canViewSchedule) {
+      setLoading(false);
+      return;
+    }
     apiClient
       .get<{ success: boolean; data: ScheduleEvent[] }>('/api/schedule')
       .then((res) => setEvents(res.data || []))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [canViewSchedule]);
 
+  if (user?.role === 'tutor' && !canViewSchedule) {
+    return <TutorPermissionNotice featureName="Lớp học đang phụ trách" />;
+  }
   if (loading) {
     return <PortalPageSkeleton variant="cards" label="Đang tải danh sách lớp..." />;
   }

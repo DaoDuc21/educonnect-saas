@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { AuthUser } from '@/types';
+import type { AuthUser, TutorPermissionKey } from '@/types';
 import { apiClient } from '@/lib/apiClient';
 import { useRouter } from 'next/navigation';
 
@@ -11,6 +11,7 @@ interface AuthContextValue {
   refreshUser: () => Promise<void>;
   setUser: (u: AuthUser | null) => void;
   logout: () => Promise<void>;
+  hasTutorPermission: (key: TutorPermissionKey) => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -19,6 +20,7 @@ const AuthContext = createContext<AuthContextValue>({
   refreshUser: async () => {},
   setUser: () => {},
   logout: async () => {},
+  hasTutorPermission: () => true,
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -63,9 +65,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.replace('/');
   }, [router, setUser]);
 
+  const hasTutorPermission = useCallback(
+    (key: TutorPermissionKey) => {
+      if (!user || user.role !== 'tutor') return true;
+      if (!Array.isArray(user.tutorPermissions)) return true;
+      return user.tutorPermissions.includes(key);
+    },
+    [user]
+  );
+
   const value = useMemo(
-    () => ({ user, loading, refreshUser, setUser, logout }),
-    [user, loading, refreshUser, setUser, logout]
+    () => ({ user, loading, refreshUser, setUser, logout, hasTutorPermission }),
+    [user, loading, refreshUser, setUser, logout, hasTutorPermission]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

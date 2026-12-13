@@ -8,8 +8,12 @@ import { AttendanceRecord, HomeworkAssignment, ScheduleEvent } from '@/types';
 import { CheckSquare, Star } from 'lucide-react';
 import { useToast } from '@/components/shared/ToastNotification';
 import { PortalPageSkeleton } from '@/components/shared/PortalPageSkeleton';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { TutorPermissionNotice } from '@/components/tutor/TutorPermissionNotice';
 
 export default function TutorAttendancePage() {
+  const { user, hasTutorPermission } = useAuth();
+  const canManageAttendance = !user || hasTutorPermission('tutor.attendance.manage');
   const { showToast } = useToast();
   const [events, setEvents] = useState<ScheduleEvent[]>(
     () => apiClient.peek<{ success: boolean; data: ScheduleEvent[] }>('/api/schedule')?.data || []
@@ -25,6 +29,10 @@ export default function TutorAttendancePage() {
   const [loading, setLoading] = useState(() => !apiClient.peek('/api/attendance'));
 
   const loadData = useCallback(async () => {
+    if (!canManageAttendance) {
+      setLoading(false);
+      return;
+    }
     try {
       const [evRes, attRes] = await Promise.all([
         apiClient.get<{ success: boolean; data: ScheduleEvent[] }>('/api/schedule'),
@@ -39,12 +47,15 @@ export default function TutorAttendancePage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canManageAttendance]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
+  if (user?.role === 'tutor' && !canManageAttendance) {
+    return <TutorPermissionNotice featureName="Điểm danh & đánh giá buổi học" />;
+  }
   if (loading) {
     return <PortalPageSkeleton variant="table" label="Đang tải dữ liệu điểm danh..." />;
   }

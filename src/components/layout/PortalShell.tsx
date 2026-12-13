@@ -24,7 +24,8 @@ const AddEventModal = dynamic(
 );
 
 export function PortalShell({ children }: { children: React.ReactNode }) {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, hasTutorPermission } = useAuth();
+  const canUseMessages = !user || user.role !== 'tutor' || hasTutorPermission('tutor.messages.use');
   const router = useRouter();
   const pathname = usePathname();
   const { showToast } = useToast();
@@ -55,20 +56,31 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const loadHeaderFeeds = useCallback(async (force = false) => {
     if (!userId) return;
     try {
-      const [notifRes, convRes] = await Promise.all([
-        apiClient.get<{ success: boolean; data: AppNotification[] }>('/api/notifications', { force }),
-        apiClient.get<{ success: boolean; conversations: Conversation[]; messages: ChatMessage[] }>(
-          '/api/conversations',
-          { force }
-        ),
-      ]);
-      setNotifications(notifRes.data || []);
-      setConversations(convRes.conversations || []);
-      setChatMessages(convRes.messages || []);
+      const notifPromise = apiClient.get<{ success: boolean; data: AppNotification[] }>(
+        '/api/notifications',
+        { force }
+      );
+      if (canUseMessages) {
+        const [notifRes, convRes] = await Promise.all([
+          notifPromise,
+          apiClient.get<{ success: boolean; conversations: Conversation[]; messages: ChatMessage[] }>(
+            '/api/conversations',
+            { force }
+          ),
+        ]);
+        setNotifications(notifRes.data || []);
+        setConversations(convRes.conversations || []);
+        setChatMessages(convRes.messages || []);
+      } else {
+        const notifRes = await notifPromise;
+        setNotifications(notifRes.data || []);
+        setConversations([]);
+        setChatMessages([]);
+      }
     } catch {
       // Non-blocking header feed load
     }
-  }, [userId]);
+  }, [userId, canUseMessages]);
 
   useEffect(() => {
     loadHeaderFeeds();
@@ -277,6 +289,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           onSendMessage={handleSendQuickMessage}
           onMarkConversationAsRead={handleMarkConversationAsRead}
           onToggleMobileMenu={handleToggleMobileMenu}
+          hideQuickChat={!canUseMessages}
         />
 
         <main className="flex-1 p-4 md:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6 min-w-0 overflow-x-hidden animate-fade-in-soft">

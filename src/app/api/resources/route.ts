@@ -3,13 +3,25 @@ import { AcademicRepository } from '@/lib/db/repositories/academic.repository';
 import { CourseRepository } from '@/lib/db/repositories/courses.repository';
 import { UsersRepository } from '@/lib/db/repositories/users.repository';
 import { OperationsRepository } from '@/lib/db/repositories/operations.repository';
-import { requireAuth } from '@/lib/auth/rbac';
+import { hasTutorPermission, requireAuth, requireTutorPermission } from '@/lib/auth/rbac';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
+
+  if (auth.user.role === 'tutor' && !(await hasTutorPermission('tutor.resources.manage'))) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: 'Giảng viên/Gia sư chưa được cấp quyền truy cập kho tài liệu.',
+        code: 'TUTOR_PERMISSION_DENIED',
+        requiredPermission: 'tutor.resources.manage',
+      },
+      { status: 403 }
+    );
+  }
 
   let allowedCourseIds: string[] | undefined;
 
@@ -42,7 +54,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req, ['tutor', 'admin']);
+  const auth = await requireTutorPermission(req, 'tutor.resources.manage');
   if (!auth.ok) return auth.response;
 
   try {

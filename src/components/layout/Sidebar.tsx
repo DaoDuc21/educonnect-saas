@@ -26,7 +26,7 @@ import {
   ClipboardCheck,
   UserCog,
 } from 'lucide-react';
-import { UserRole, AdminRole, AuthUser } from '@/types';
+import type { UserRole, AdminRole, AuthUser, TutorPermissionKey } from '@/types';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/apiClient';
 import { BrandMark } from '@/components/shared/BrandMark';
@@ -34,7 +34,7 @@ import { BrandMark } from '@/components/shared/BrandMark';
 const ROUTE_PREFETCH_APIS: Record<string, string[]> = {
   '/admin/schedule': ['/api/schedule', '/api/tutors', '/api/classrooms', '/api/students'],
   '/admin/courses': ['/api/courses', '/api/registrations', '/api/tutors'],
-  '/admin/accounts': ['/api/users', '/api/permissions', '/api/tutors', '/api/students'],
+  '/admin/accounts': ['/api/users', '/api/permissions', '/api/tutors', '/api/students', '/api/parents', '/api/courses'],
   '/admin/admissions': ['/api/admissions'],
   '/admin/tutors': ['/api/tutors'],
   '/admin/students': ['/api/students', '/api/courses', '/api/attendance'],
@@ -188,17 +188,26 @@ export const Sidebar = React.memo(function Sidebar({
           { id: 'settings', label: 'Cài đặt hệ thống', icon: Settings },
         ];
       }
-      case 'tutor':
-        return [
-          { id: 'earnings', label: 'Thu nhập & thống kê', icon: LayoutDashboard },
-          { id: 'availability', label: 'Lịch & giờ rảnh', icon: Clock },
-          { id: 'attendance', label: 'Điểm danh & đánh giá', icon: CheckSquare },
-          { id: 'homework-management', label: 'Giao & chấm bài tập', icon: BookOpen },
-          { id: 'quizzes', label: 'Ngân hàng đề thi', icon: ClipboardCheck },
-          { id: 'learning-resources', label: 'Kho tài liệu', icon: FolderOpen },
-          { id: 'messages', label: 'Hộp thư trao đổi', icon: MessageSquare },
-          { id: 'classes', label: 'Lớp đang phụ trách', icon: BookOpenCheck },
+      case 'tutor': {
+        const allTutorNav: Array<{
+          id: string;
+          label: string;
+          icon: typeof LayoutDashboard;
+          perm: TutorPermissionKey;
+        }> = [
+          { id: 'earnings', label: 'Thu nhập & thống kê', icon: LayoutDashboard, perm: 'tutor.earnings.view' },
+          { id: 'availability', label: 'Lịch & giờ rảnh', icon: Clock, perm: 'tutor.schedule.view' },
+          { id: 'attendance', label: 'Điểm danh & đánh giá', icon: CheckSquare, perm: 'tutor.attendance.manage' },
+          { id: 'homework-management', label: 'Giao & chấm bài tập', icon: BookOpen, perm: 'tutor.homework.manage' },
+          { id: 'quizzes', label: 'Ngân hàng đề thi', icon: ClipboardCheck, perm: 'tutor.quizzes.manage' },
+          { id: 'learning-resources', label: 'Kho tài liệu', icon: FolderOpen, perm: 'tutor.resources.manage' },
+          { id: 'messages', label: 'Hộp thư trao đổi', icon: MessageSquare, perm: 'tutor.messages.use' },
+          { id: 'classes', label: 'Lớp đang phụ trách', icon: BookOpenCheck, perm: 'tutor.schedule.view' },
         ];
+        const granted = currentUser?.tutorPermissions;
+        if (!Array.isArray(granted)) return allTutorNav;
+        return allTutorNav.filter((item) => granted.includes(item.perm));
+      }
       case 'student':
         return [
           { id: 'student-dashboard', label: 'Góc học tập', icon: LayoutDashboard },
@@ -231,7 +240,9 @@ export const Sidebar = React.memo(function Sidebar({
         ? 'Điều phối học vụ'
         : 'Tư vấn tuyển sinh'
       : currentUser.role === 'tutor'
-      ? 'Giảng viên'
+      ? currentUser.tutorType === 'tutor'
+        ? 'Gia sư 1:1'
+        : 'Giảng viên'
       : currentUser.role === 'student'
       ? 'Học viên'
       : 'Phụ huynh'

@@ -19,11 +19,25 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     if (!body.name?.trim() || !body.email?.trim()) {
-      return NextResponse.json({ success: false, error: 'Họ tên và Email là bắt buộc.' }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: 'Họ tên và Email là bắt buộc.' },
+        { status: 400 }
+      );
     }
-    const created = await UsersRepository.createAdminAccount(body);
-    return NextResponse.json({ success: true, data: created }, { status: 201 });
+    const result = await UsersRepository.createAdminAccount(body);
+    return NextResponse.json(
+      {
+        success: true,
+        data: result.account,
+        generatedPassword: result.generatedPassword,
+      },
+      {
+        status: 201,
+        headers: { 'Cache-Control': 'no-store' },
+      }
+    );
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    const status = Number(error?.statusCode) || 400;
+    return NextResponse.json({ success: false, error: error.message }, { status });
   }
 }

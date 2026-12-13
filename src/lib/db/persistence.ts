@@ -8,12 +8,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildInitialState,
+  enrichStudentsWithUsers,
+  enrichTutorsWithUsers,
   getMemoryStore,
   replaceMemoryStoreState,
   resolveBootstrapAdminHash,
   type MemoryDatabaseState,
   type StoredSessionRecord,
 } from '@/lib/db/memoryStore';
+import { normalizePermissionsMatrix } from '@/lib/auth/permissions';
 import {
   callAppsScriptBridge,
   isGDriveConfigured,
@@ -221,20 +224,26 @@ export function deserializeMemoryState(raw: Partial<SerializedMemoryDatabaseStat
       )
     : [];
 
+  const users = Array.isArray(raw.users) ? raw.users : fallback.users;
+  const rawTutors = Array.isArray(raw.tutors) ? raw.tutors : fallback.tutors;
+  const rawStudents = Array.isArray(raw.students) ? raw.students : fallback.students;
+
   return {
-    users: Array.isArray(raw.users) ? raw.users : fallback.users,
+    users,
     sessions: new Map(validSessions),
     revokedSessions: new Set(Array.isArray(raw.revokedSessions) ? raw.revokedSessions : []),
     revokedUsersBefore: new Map(
       Array.isArray(raw.revokedUsersBefore) ? raw.revokedUsersBefore : []
     ),
-    permissions: Array.isArray(raw.permissions) ? raw.permissions : fallback.permissions,
+    permissions: normalizePermissionsMatrix(
+      Array.isArray(raw.permissions) ? raw.permissions : fallback.permissions
+    ),
     classrooms: Array.isArray(raw.classrooms) ? raw.classrooms : fallback.classrooms,
-    tutors: Array.isArray(raw.tutors) ? raw.tutors : fallback.tutors,
+    tutors: enrichTutorsWithUsers(rawTutors, users),
     tutorAvailability: Array.isArray(raw.tutorAvailability)
       ? raw.tutorAvailability
       : fallback.tutorAvailability,
-    students: Array.isArray(raw.students) ? raw.students : fallback.students,
+    students: enrichStudentsWithUsers(rawStudents, users),
     courses: Array.isArray(raw.courses) ? raw.courses : fallback.courses,
     registrations: Array.isArray(raw.registrations) ? raw.registrations : fallback.registrations,
     events: Array.isArray(raw.events) ? raw.events : fallback.events,

@@ -4,6 +4,7 @@ import { AcademicRepository } from '@/lib/db/repositories/academic.repository';
 import { OperationsRepository } from '@/lib/db/repositories/operations.repository';
 import { ScheduleRepository } from '@/lib/db/repositories/schedule.repository';
 import { requireAdminRoles, requireAuth } from '@/lib/auth/rbac';
+import { invalidateUserSessionCache } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,10 +79,16 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const auth = await requireAdminRoles(req, ['super_admin', 'academic_coordinator']);
   if (!auth.ok) return auth.response;
 
-  const body = await req.json();
-  const updated = await UsersRepository.updateStudent(params.id, body);
-  if (!updated) {
-    return NextResponse.json({ success: false, error: 'Không tìm thấy học sinh.' }, { status: 404 });
+  try {
+    const body = await req.json();
+    const updated = await UsersRepository.updateStudent(params.id, body);
+    if (!updated) {
+      return NextResponse.json({ success: false, error: 'Không tìm thấy học sinh.' }, { status: 404 });
+    }
+    await invalidateUserSessionCache(params.id);
+    return NextResponse.json({ success: true, data: updated });
+  } catch (error: any) {
+    const status = Number(error?.statusCode) || 400;
+    return NextResponse.json({ success: false, error: error.message }, { status });
   }
-  return NextResponse.json({ success: true, data: updated });
 }

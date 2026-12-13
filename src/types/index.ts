@@ -2,6 +2,19 @@ export type UserRole = 'admin' | 'tutor' | 'student' | 'parent';
 
 export type AdminRole = 'super_admin' | 'academic_coordinator' | 'admissions';
 
+export type PermissionRoleKey = AdminRole | 'tutor';
+
+export type TutorType = 'instructor' | 'tutor';
+
+export type TutorPermissionKey =
+  | 'tutor.schedule.view'
+  | 'tutor.attendance.manage'
+  | 'tutor.homework.manage'
+  | 'tutor.quizzes.manage'
+  | 'tutor.resources.manage'
+  | 'tutor.earnings.view'
+  | 'tutor.messages.use';
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -9,8 +22,25 @@ export interface AuthUser {
   avatar: string;
   role: UserRole;
   adminRole?: AdminRole;
+  tutorType?: TutorType;
+  tutorPermissions?: string[];
   title: string;
   phone?: string;
+}
+
+export interface ParentAccount {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  avatar: string;
+  title?: string;
+  status: 'active' | 'suspended';
+  lastLogin: string;
+  childrenIds: string[];
+  childrenNames?: string[];
+  address?: string;
+  notes?: string;
 }
 
 export interface AdminAccount {
@@ -28,6 +58,8 @@ export interface AdminAccount {
 
 export interface RolePermission {
   id: string;
+  key?: string;
+  scope?: 'admin' | 'tutor' | 'both';
   module: string;
   action: string;
   label: string;
@@ -35,6 +67,7 @@ export interface RolePermission {
   super_admin: boolean;
   academic_coordinator: boolean;
   admissions: boolean;
+  tutor?: boolean;
 }
 
 export type SubjectType = 'math' | 'literature' | 'english' | 'science' | 'art' | 'other';
@@ -116,6 +149,12 @@ export interface Student {
   parentId: string;
   parentName: string;
   parentPhone: string;
+  email?: string;
+  phone?: string;
+  school?: string;
+  targetGoal?: string;
+  accountStatus?: 'active' | 'suspended';
+  lastLogin?: string;
   enrolledCourses: string[];
   overallProgress: number; // 0 - 100
   status: 'active' | 'suspended' | 'completed';
@@ -147,6 +186,10 @@ export interface Tutor {
   name: string;
   avatar: string;
   subject: string;
+  tutorType?: TutorType;
+  status?: 'active' | 'suspended';
+  lastLogin?: string;
+  department?: string;
   hourlyRate: number; // VND
   completedHoursThisMonth: number;
   totalEarningsThisMonth: number;

@@ -1,13 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AcademicRepository } from '@/lib/db/repositories/academic.repository';
 import { OperationsRepository } from '@/lib/db/repositories/operations.repository';
-import { requireAuth } from '@/lib/auth/rbac';
+import { hasTutorPermission, requireAuth, requireTutorPermission } from '@/lib/auth/rbac';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
+
+  if (auth.user.role === 'tutor' && !(await hasTutorPermission('tutor.homework.manage'))) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: 'Giảng viên/Gia sư chưa được cấp quyền giao và chấm bài tập.',
+        code: 'TUTOR_PERMISSION_DENIED',
+        requiredPermission: 'tutor.homework.manage',
+      },
+      { status: 403 }
+    );
+  }
 
   const studentId = auth.user.role === 'student' ? auth.user.id : undefined;
   const tutorId = auth.user.role === 'tutor' ? auth.user.id : undefined;
@@ -17,7 +29,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req, ['tutor', 'admin']);
+  const auth = await requireTutorPermission(req, 'tutor.homework.manage');
   if (!auth.ok) return auth.response;
 
   try {

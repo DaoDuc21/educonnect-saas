@@ -7,9 +7,11 @@ import { apiClient } from '@/lib/apiClient';
 import { TutorAvailabilitySlot } from '@/types';
 import { useToast } from '@/components/shared/ToastNotification';
 import { PortalPageSkeleton } from '@/components/shared/PortalPageSkeleton';
+import { TutorPermissionNotice } from '@/components/tutor/TutorPermissionNotice';
 
 export default function TutorAvailabilityPage() {
-  const { user } = useAuth();
+  const { user, hasTutorPermission } = useAuth();
+  const canViewSchedule = !user || hasTutorPermission('tutor.schedule.view');
   const { showToast } = useToast();
   const availUrl = user ? `/api/tutors/${encodeURIComponent(user.id)}/availability` : '';
   const [initialSlots, setInitialSlots] = useState<string[] | undefined>(() => {
@@ -19,7 +21,10 @@ export default function TutorAvailabilityPage() {
   const [loading, setLoading] = useState(() => (availUrl ? !apiClient.peek(availUrl) : true));
 
   useEffect(() => {
-    if (!availUrl) return;
+    if (!availUrl || !canViewSchedule) {
+      setLoading(false);
+      return;
+    }
     apiClient
       .get<{ success: boolean; data: TutorAvailabilitySlot[] }>(availUrl)
       .then((res) => {
@@ -28,9 +33,12 @@ export default function TutorAvailabilityPage() {
       })
       .catch(() => setInitialSlots((prev) => prev ?? []))
       .finally(() => setLoading(false));
-  }, [availUrl]);
+  }, [availUrl, canViewSchedule]);
 
   if (!user) return null;
+  if (user.role === 'tutor' && !canViewSchedule) {
+    return <TutorPermissionNotice featureName="Lịch & giờ rảnh giảng dạy" />;
+  }
   if (loading) {
     return <PortalPageSkeleton variant="schedule" label="Đang tải lịch rảnh..." />;
   }
